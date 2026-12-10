@@ -1,0 +1,132 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+if (Astro.request.method === 'POST' && profile?.role !== 'viewer') {
+  const form = await Astro.request.formData();
+  const { error } = await supabase
+    .from('payment_details')
+    .upsert({
+      id:             1,
+      mpesa_number:   (form.get('mpesa_number')   as string)?.trim() ?? '',
+      paybill_number: (form.get('paybill_number') as string)?.trim() ?? '',
+      bank_name:      (form.get('bank_name')      as string)?.trim() ?? '',
+      account_number: (form.get('account_number') as string)?.trim() ?? '',
+      account_name:   (form.get('account_name')   as string)?.trim() ?? '',
+    }, { onConflict: 'id' });
+
+  flash     = error ? 'Failed to save. Please try again.' : 'Payment details updated successfully!';
+  flashType = error ? 'error' : 'success';
+}
+
+const { data: payment } = await supabase
+  .from('payment_details').select('*').eq('id', 1).single();
+
+const isReadOnly = profile?.role === 'viewer';
+---
+
+<DashboardLayout title="Payment Details">
+  <div class="dash-header">
+    <h1>Payment Details</h1>
+    {isReadOnly && <span style="font-size:0.82rem; color:var(--color-text-muted)">(Read Only)</span>}
+  </div>
+
+  <div class="alert alert-info" style="margin-bottom:1.5rem">
+    <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    These details appear on the public <a href="/contact" target="_blank">Contact page</a> for donors to use. Keep them accurate and up to date.
+  </div>
+
+  {flash && <div class={`alert alert-${flashType}`} role="alert">{flash}</div>}
+  {isReadOnly && <div class="alert alert-info">You have read-only access. Contact an Admin or Editor to update payment details.</div>}
+
+  <form method="POST">
+    <div class="dash-card">
+      <div class="dash-card-title">📱 M-Pesa Details</div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="mpesa_number">M-Pesa Phone Number / Till Number</label>
+          <input type="text" id="mpesa_number" name="mpesa_number" class="form-control"
+            value={payment?.mpesa_number ?? ''} placeholder="e.g. 0712 345 678"
+            {isReadOnly ? 'readonly' : ''} />
+          <p class="form-hint">The number donors should send money to via M-Pesa.</p>
+        </div>
+        <div class="form-group">
+          <label for="paybill_number">Paybill Number (optional)</label>
+          <input type="text" id="paybill_number" name="paybill_number" class="form-control"
+            value={payment?.paybill_number ?? ''} placeholder="e.g. 123456"
+            {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-card" style="margin-top:1rem">
+      <div class="dash-card-title">🏦 Bank Account Details</div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="bank_name">Bank Name</label>
+          <input type="text" id="bank_name" name="bank_name" class="form-control"
+            value={payment?.bank_name ?? ''} placeholder="e.g. Equity Bank Kenya"
+            {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="account_name">Account Name</label>
+          <input type="text" id="account_name" name="account_name" class="form-control"
+            value={payment?.account_name ?? ''} placeholder="e.g. Marina Secondary School"
+            {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="account_number">Account Number</label>
+        <input type="text" id="account_number" name="account_number" class="form-control"
+          value={payment?.account_number ?? ''} placeholder="e.g. 0123456789"
+          style="max-width:360px"
+          {isReadOnly ? 'readonly' : ''} />
+      </div>
+    </div>
+
+    <!-- Preview -->
+    <div class="dash-card" style="margin-top:1rem; background:var(--color-green-tint); border:2px solid var(--color-green-pale)">
+      <div class="dash-card-title" style="border-color:var(--color-green-pale)">Preview (as shown on Contact page)</div>
+      <div class="payment-preview">
+        <div class="pp-method">
+          <strong class="pp-method-label">M-Pesa</strong>
+          <div class="pp-row"><span>Number:</span><strong id="prev-mpesa">{payment?.mpesa_number || '—'}</strong></div>
+          {payment?.paybill_number && <div class="pp-row"><span>Paybill:</span><strong>{payment.paybill_number}</strong></div>}
+          <div class="pp-row"><span>Name:</span><strong>{payment?.account_name || '—'}</strong></div>
+        </div>
+        <div class="pp-method">
+          <strong class="pp-method-label">Bank Transfer</strong>
+          <div class="pp-row"><span>Bank:</span><strong>{payment?.bank_name || '—'}</strong></div>
+          <div class="pp-row"><span>Account:</span><strong>{payment?.account_number || '—'}</strong></div>
+          <div class="pp-row"><span>Name:</span><strong>{payment?.account_name || '—'}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    {!isReadOnly && (
+      <div style="margin-top:1.5rem; padding-bottom:2rem">
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          Save Payment Details
+        </button>
+      </div>
+    )}
+  </form>
+</DashboardLayout>
+
+<style>
+.form-row-2 { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+.payment-preview { display:flex; gap:2rem; flex-wrap:wrap; }
+.pp-method { flex:1; min-width:200px; }
+.pp-method-label { display:block; font-size:0.82rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--color-green-dark); margin-bottom:0.75rem; }
+.pp-row { display:flex; gap:0.5rem; font-size:0.88rem; padding:0.25rem 0; border-bottom:1px solid rgba(26,71,49,0.08); }
+.pp-row span { color:var(--color-text-muted); min-width:80px; }
+.pp-row strong { color:var(--color-green-dark); }
+@media (max-width:768px) { .form-row-2 { grid-template-columns:1fr; } }
+</style>

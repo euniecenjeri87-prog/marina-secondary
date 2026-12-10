@@ -1,0 +1,183 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { getAdminClient } from '../../lib/supabaseAdmin';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+// Handle POST actions
+if (Astro.request.method === 'POST' && profile?.role !== 'viewer') {
+  const form   = await Astro.request.formData();
+  const action = form.get('_action') as string;
+
+  if (action === 'update_caption') {
+    const id      = form.get('id') as string;
+    const caption = (form.get('caption') as string)?.trim();
+    const sort    = parseInt(form.get('sort_order') as string) || 0;
+    const { error } = await supabase
+      .from('gallery_images')
+      .update({ caption, sort_order: sort })
+      .eq('id', id);
+    flash     = error ? 'Failed to update.' : 'Updated!';
+    flashType = error ? 'error' : 'success';
+
+  } else if (action === 'delete' && profile?.role === 'admin') {
+    const id   = form.get('id') as string;
+    const path = form.get('storage_path') as string;
+    if (path) {
+      // Service-role client required — Storage RLS doesn't resolve
+      // auth.uid() from cookie-based sessions
+      await getAdminClient().storage.from('gallery').remove([path]);
+    }
+    const { error } = await supabase.from('gallery_images').delete().eq('id', id);
+    flash     = error ? 'Failed to delete.' : 'Deleted successfully.';
+    flashType = error ? 'error' : 'success';
+  }
+}
+
+const { data: images } = await supabase
+  .from('gallery_images')
+  .select('*')
+  .order('sort_order', { ascending: true })
+  .order('created_at', { ascending: false });
+---
+
+<DashboardLayout title="Gallery">
+  <div class="dash-header">
+    <h1>Gallery Manager</h1>
+    <span style="font-size:0.88rem; color:var(--color-text-muted)">{images?.length ?? 0} photos</span>
+  </div>
+
+  {flash && <div class={`alert alert-${flashType}`} role="alert">{flash}</div>}
+
+  <!-- Upload Form -->
+  {profile?.role !== 'viewer' && (
+    <div class="dash-card" style="margin-bottom:1.5rem">
+      <div class="dash-card-title">Upload Gallery Photo</div>
+      <div class="gallery-upload-form">
+        <div class="form-group" style="flex:1">
+          <label for="gallery-file">Select Photo</label>
+          <input type="file" id="gallery-file" accept="image/*" class="form-control" />
+        </div>
+        <div class="form-group" style="flex:1">
+          <label for="gallery-caption">Caption (optional)</label>
+          <input type="text" id="gallery-caption" class="form-control" placeholder="e.g. Students in class 2024" />
+        </div>
+        <div class="form-group" style="width:100px">
+          <label for="gallery-sort">Sort Order</label>
+          <input type="number" id="gallery-sort" class="form-control" value="0" min="0" />
+        </div>
+        <div class="form-group" style="align-self:flex-end">
+          <button type="button" id="gallery-upload-btn" class="btn btn-primary">Upload</button>
+        </div>
+      </div>
+      <div id="gallery-upload-result" class="alert" style="display:none; margin-top:0.75rem"></div>
+    </div>
+  )}
+
+  <!-- Gallery Grid -->
+  <div class="dash-card">
+    <div class="dash-card-title">All Gallery Photos</div>
+    {!images || images.length === 0 ? (
+      <div style="text-align:center; padding:3rem 1rem; color:var(--color-text-muted)">
+        <div style="font-size:3rem; margin-bottom:1rem">📷</div>
+        <p>No gallery photos yet. Upload your first photo above.</p>
+      </div>
+    ) : (
+      <div class="gallery-manage-grid">
+        {images.map(img => (
+          <div class="gallery-manage-card">
+            <img src={img.url} alt={img.caption ?? 'Gallery photo'} class="gallery-manage-img" loading="lazy" />
+            <div class="gallery-manage-body">
+              <form method="POST" class="gallery-edit-form">
+                <input type="hidden" name="_action" value="update_caption" />
+                <input type="hidden" name="id" value={img.id} />
+                <div class="form-group">
+                  <label>Caption</label>
+                  <input type="text" name="caption" class="form-control" value={img.caption ?? ''} placeholder="Add a caption…" {profile?.role === 'viewer' ? 'readonly' : ''} />
+                </div>
+                <div class="form-group">
+                  <label>Sort Order</label>
+                  <input type="number" name="sort_order" class="form-control" value={img.sort_order} min="0" {profile?.role === 'viewer' ? 'readonly' : ''} />
+                </div>
+                {profile?.role !== 'viewer' && (
+                  <button type="submit" class="btn btn-outline btn-sm">Save</button>
+                )}
+              </form>
+              {profile?.role === 'admin' && (
+                <form method="POST" style="margin-top:0.5rem">
+                  <input type="hidden" name="_action" value="delete" />
+                  <input type="hidden" name="id" value={img.id} />
+                  <input type="hidden" name="storage_path" value={img.storage_path ?? ''} />
+                  <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Delete this photo?')">Delete</button>
+                </form>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+</DashboardLayout>
+
+<script define:vars={{ supabaseUrl: import.meta.env.PUBLIC_SUPABASE_URL }}>
+  document.getElementById('gallery-upload-btn')?.addEventListener('click', async () => {
+    const fileEl    = document.getElementById('gallery-file');
+    const captionEl = document.getElementById('gallery-caption');
+    const sortEl    = document.getElementById('gallery-sort');
+    const resultEl  = document.getElementById('gallery-upload-result');
+    const btn       = document.getElementById('gallery-upload-btn');
+
+    const file    = fileEl?.files?.[0];
+    const caption = captionEl?.value?.trim() ?? '';
+    const sort    = parseInt(sortEl?.value ?? '0') || 0;
+
+    if (!file) { alert('Please select an image file.'); return; }
+
+    btn.disabled = true;
+    btn.textContent = 'Uploading…';
+    resultEl.style.display = 'none';
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('caption', caption);
+    formData.append('sort_order', String(sort));
+
+    try {
+      const res  = await fetch('/api/upload-gallery', { method: 'POST', body: formData });
+      const json = await res.json();
+
+      if (res.ok) {
+        resultEl.className = 'alert alert-success';
+        resultEl.textContent = 'Photo uploaded! Refreshing…';
+        resultEl.style.display = 'block';
+        setTimeout(() => location.reload(), 800);
+      } else {
+        resultEl.className = 'alert alert-error';
+        resultEl.textContent = json.error ?? 'Upload failed.';
+        resultEl.style.display = 'block';
+      }
+    } catch {
+      resultEl.className = 'alert alert-error';
+      resultEl.textContent = 'Network error.';
+      resultEl.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Upload';
+    }
+  });
+</script>
+
+<style>
+.gallery-upload-form { display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
+.gallery-manage-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:1.25rem; }
+.gallery-manage-card { border:2px solid var(--color-gray-200); border-radius:var(--radius-lg); overflow:hidden; }
+.gallery-manage-img { width:100%; height:180px; object-fit:cover; display:block; }
+.gallery-manage-body { padding:1rem; }
+.gallery-edit-form .form-group { margin-bottom:0.6rem; }
+.gallery-edit-form .form-group label { font-size:0.78rem; }
+</style>

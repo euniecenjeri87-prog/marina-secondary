@@ -1,0 +1,1048 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { getAdminClient } from '../../lib/supabaseAdmin';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+// Handle POST — save content updates
+if (Astro.request.method === 'POST' && profile?.role !== 'viewer') {
+  const form = await Astro.request.formData();
+  const updates: { key: string; value: string }[] = [];
+
+  for (const [key, value] of form.entries()) {
+    if (typeof value === 'string') {
+      updates.push({ key, value });
+    }
+  }
+
+  // Validate board_members JSON if present
+  const boardVal = form.get('board_members') as string | null;
+  if (boardVal) {
+    try { JSON.parse(boardVal); }
+    catch {
+      flash = 'Board members field contains invalid JSON. Please fix it and try again.';
+      flashType = 'error';
+    }
+  }
+
+  if (!flash) {
+    // Use the admin client to bypass RLS — auth check is already done above
+    const adminClient = getAdminClient();
+    const { error } = await adminClient
+      .from('site_content')
+      .upsert(updates, { onConflict: 'key' });
+
+    if (error) {
+      flash = 'Failed to save changes. Please try again.';
+      flashType = 'error';
+    } else {
+      flash = 'Changes saved successfully!';
+      flashType = 'success';
+    }
+  }
+}
+
+// Fetch all current site_content
+const { data: rows } = await supabase.from('site_content').select('key, value');
+const content: Record<string, string> = {};
+rows?.forEach(r => { content[r.key] = r.value; });
+function c(key: string, fallback = '') { return content[key] || fallback; }
+
+// Fetch media library images for the hero image pickers
+const { data: mediaFiles } = await supabase.storage.from('media').list('', { limit: 25 });
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const mediaImages = (mediaFiles ?? [])
+  .filter(f => !f.name.startsWith('.'))
+  .map(f => ({ name: f.name, url: `${supabaseUrl}/storage/v1/object/public/media/${f.name}` }));
+
+// Same fallbacks as the public homepage, used for preview when no image is set
+const HERO_FALLBACKS: Record<string, string> = {
+  '1': 'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=800&q=70',
+  '2': 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=800&q=70',
+  '3': 'https://images.unsplash.com/photo-1509062522246-3755977927d7?w=800&q=70',
+};
+
+const isReadOnly = profile?.role === 'viewer';
+---
+
+<DashboardLayout title="Page Content">
+  <div class="dash-header">
+    <h1>Page Content</h1>
+    {isReadOnly && <span style="font-size:0.82rem; color:var(--color-text-muted)">(Read Only)</span>}
+  </div>
+
+  {flash && (
+    <div class={`alert alert-${flashType}`} role="alert">{flash}</div>
+  )}
+
+  {isReadOnly && (
+    <div class="alert alert-info">You have read-only access. Contact an Admin to edit page content.</div>
+  )}
+
+  <form method="POST" id="content-form">
+
+    <!-- Hero Section -->
+    <div class="dash-card">
+      <div class="dash-card-title">Home Page — Hero Carousel</div>
+      <div class="form-group">
+        <label for="hero_headline">Slide 1 — Headline</label>
+        <input type="text" id="hero_headline" name="hero_headline" class="form-control" value={c('hero_headline')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label for="hero_cta_text">Slide 1 — CTA Button Text</label>
+        <input type="text" id="hero_cta_text" name="hero_cta_text" class="form-control" value={c('hero_cta_text')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+
+      <!-- Slide 1 image -->
+      <div class="form-group">
+        <label>Slide 1 — Background Image</label>
+        <input type="hidden" id="hero_slide1_image" name="hero_slide1_image" value={c('hero_slide1_image')} />
+        <div class="hero-img-picker" data-slide="1" data-fallback={HERO_FALLBACKS['1']}>
+          <div class="hero-img-preview">
+            <img id="hero-img-1" src={c('hero_slide1_image') || HERO_FALLBACKS['1']} alt="Slide 1 preview" />
+            <div class="upload-overlay" id="hero-overlay-1" hidden>
+              <canvas id="hero-progress-1" width="72" height="72"></canvas>
+              <span class="upload-pct" id="hero-pct-1">0%</span>
+            </div>
+            {!c('hero_slide1_image') && <span class="hero-img-badge">Default image — not saved</span>}
+          </div>
+          {!isReadOnly && (
+            <div class="hero-img-actions">
+              <button type="button" class="btn btn-sm btn-outline" data-pick="1">📂 Library</button>
+              <label class="btn btn-primary btn-sm hero-upload-btn">
+                <input type="file" accept="image/*" class="hero-file-input" data-upload="1" />
+                ⬆ Upload
+              </label>
+              <button type="button" class="btn btn-sm hero-clear-btn" id="hero-clear-1" style={c('hero_slide1_image') ? '' : 'display:none'}>✕ Default</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--color-gray-200);margin:1.25rem 0" />
+
+      <!-- Slide 2 -->
+      <div class="form-group">
+        <label for="hero_slide2_headline">Slide 2 — Headline</label>
+        <input type="text" id="hero_slide2_headline" name="hero_slide2_headline" class="form-control" value={c('hero_slide2_headline', 'Every Child Deserves a Future')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label>Slide 2 — Background Image</label>
+        <input type="hidden" id="hero_slide2_image" name="hero_slide2_image" value={c('hero_slide2_image')} />
+        <div class="hero-img-picker" data-slide="2" data-fallback={HERO_FALLBACKS['2']}>
+          <div class="hero-img-preview">
+            <img id="hero-img-2" src={c('hero_slide2_image') || HERO_FALLBACKS['2']} alt="Slide 2 preview" />
+            <div class="upload-overlay" id="hero-overlay-2" hidden>
+              <canvas id="hero-progress-2" width="72" height="72"></canvas>
+              <span class="upload-pct" id="hero-pct-2">0%</span>
+            </div>
+            {!c('hero_slide2_image') && <span class="hero-img-badge">Default image — not saved</span>}
+          </div>
+          {!isReadOnly && (
+            <div class="hero-img-actions">
+              <button type="button" class="btn btn-sm btn-outline" data-pick="2">📂 Library</button>
+              <label class="btn btn-primary btn-sm hero-upload-btn">
+                <input type="file" accept="image/*" class="hero-file-input" data-upload="2" />
+                ⬆ Upload
+              </label>
+              <button type="button" class="btn btn-sm hero-clear-btn" id="hero-clear-2" style={c('hero_slide2_image') ? '' : 'display:none'}>✕ Default</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--color-gray-200);margin:1.25rem 0" />
+
+      <!-- Slide 3 -->
+      <div class="form-group">
+        <label for="hero_slide3_headline">Slide 3 — Headline</label>
+        <input type="text" id="hero_slide3_headline" name="hero_slide3_headline" class="form-control" value={c('hero_slide3_headline', 'Meals, Uniforms & Hope')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label>Slide 3 — Background Image</label>
+        <input type="hidden" id="hero_slide3_image" name="hero_slide3_image" value={c('hero_slide3_image')} />
+        <div class="hero-img-picker" data-slide="3" data-fallback={HERO_FALLBACKS['3']}>
+          <div class="hero-img-preview">
+            <img id="hero-img-3" src={c('hero_slide3_image') || HERO_FALLBACKS['3']} alt="Slide 3 preview" />
+            <div class="upload-overlay" id="hero-overlay-3" hidden>
+              <canvas id="hero-progress-3" width="72" height="72"></canvas>
+              <span class="upload-pct" id="hero-pct-3">0%</span>
+            </div>
+            {!c('hero_slide3_image') && <span class="hero-img-badge">Default image — not saved</span>}
+          </div>
+          {!isReadOnly && (
+            <div class="hero-img-actions">
+              <button type="button" class="btn btn-sm btn-outline" data-pick="3">📂 Library</button>
+              <label class="btn btn-primary btn-sm hero-upload-btn">
+                <input type="file" accept="image/*" class="hero-file-input" data-upload="3" />
+                ⬆ Upload
+              </label>
+              <button type="button" class="btn btn-sm hero-clear-btn" id="hero-clear-3" style={c('hero_slide3_image') ? '' : 'display:none'}>✕ Default</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--color-gray-200);margin:1.25rem 0" />
+
+      <div class="form-group">
+        <label for="hero_tagline">Hero Tagline (meta description)</label>
+        <textarea id="hero_tagline" name="hero_tagline" class="form-control" rows="2" {isReadOnly ? 'readonly' : ''}>{c('hero_tagline')}</textarea>
+      </div>
+
+      {!isReadOnly && (
+        <div class="hero-save-row">
+          <button type="button" id="hero-save-btn" class="btn btn-primary">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            Save Carousel Images
+          </button>
+          <div id="hero-save-status" class="hero-save-status" hidden></div>
+        </div>
+      )}
+    </div>
+
+    <!-- Media Library picker modal (hero slides) -->
+    <div class="media-modal" id="media-modal" hidden>
+      <div class="media-modal-backdrop" data-close="1"></div>
+      <div class="media-modal-dialog" role="dialog" aria-modal="true" aria-label="Choose an image from the Media Library">
+        <div class="media-modal-head">
+          <strong>Choose an image for Slide <span id="media-modal-slide">1</span></strong>
+          <button type="button" class="media-modal-close" data-close="1" aria-label="Close">&times;</button>
+        </div>
+        <div class="media-modal-grid" id="media-modal-grid">
+          {mediaImages.length === 0 ? (
+            <p class="media-modal-empty">No images in the Media Library yet. Upload one using the "Upload New Image" button, or add images in the <a href="/dashboard/media">Media Library</a>.</p>
+          ) : (
+            mediaImages.map(img => (
+              <button type="button" class="media-modal-item" data-url={img.url} title={img.name}>
+                <img src={img.url} alt={img.name} loading="lazy" />
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+
+    <!-- Impact Stats -->
+    <div class="dash-card">
+      <div class="dash-card-title">Impact Statistics</div>
+      <div class="form-row-3">
+        <div class="form-group">
+          <label for="stat_children">Children Supported</label>
+          <input type="text" id="stat_children" name="stat_children" class="form-control" value={c('stat_children')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="stat_meals">Meals Served</label>
+          <input type="text" id="stat_meals" name="stat_meals" class="form-control" value={c('stat_meals')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="stat_years">Years of Service</label>
+          <input type="text" id="stat_years" name="stat_years" class="form-control" value={c('stat_years')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+      <div class="form-row-3">
+        <div class="form-group">
+          <label for="stat_children_label">Children Label</label>
+          <input type="text" id="stat_children_label" name="stat_children_label" class="form-control" value={c('stat_children_label', 'Children Supported')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="stat_meals_label">Meals Label</label>
+          <input type="text" id="stat_meals_label" name="stat_meals_label" class="form-control" value={c('stat_meals_label', 'Meals Served Annually')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="stat_years_label">Years Label</label>
+          <input type="text" id="stat_years_label" name="stat_years_label" class="form-control" value={c('stat_years_label', 'Years of Service')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+    </div>
+
+    <!-- Mission -->
+    <div class="dash-card">
+      <div class="dash-card-title">Mission Section</div>
+      <div class="form-group">
+        <label for="mission_title">Mission Title</label>
+        <input type="text" id="mission_title" name="mission_title" class="form-control" value={c('mission_title')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label for="mission_text">Mission Text</label>
+        <textarea id="mission_text" name="mission_text" class="form-control" rows="4" {isReadOnly ? 'readonly' : ''}>{c('mission_text')}</textarea>
+      </div>
+      <div class="form-group">
+        <label for="mission_image">Mission Section Photo URL</label>
+        <input type="url" id="mission_image" name="mission_image" class="form-control" value={c('mission_image')} placeholder="https://... (paste URL from Media Library)" {isReadOnly ? 'readonly' : ''} />
+        <p class="form-hint">The photo shown beside the mission text on the home page. Upload in <a href="/dashboard/media">Media Library</a> then paste the URL.</p>
+      </div>
+    </div>
+
+    <!-- Donor Appeal -->
+    <div class="dash-card">
+      <div class="dash-card-title">Donor Appeal Banner</div>
+      <div class="form-group">
+        <label for="donor_appeal_title">Appeal Title</label>
+        <input type="text" id="donor_appeal_title" name="donor_appeal_title" class="form-control" value={c('donor_appeal_title')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label for="donor_appeal_text">Appeal Text</label>
+        <textarea id="donor_appeal_text" name="donor_appeal_text" class="form-control" rows="4" {isReadOnly ? 'readonly' : ''}>{c('donor_appeal_text')}</textarea>
+      </div>
+    </div>
+
+    <!-- Programs -->
+    <div class="dash-card">
+      <div class="dash-card-title">Programs Section — Service Photos</div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="programs_img1">Service Photo 1 URL</label>
+          <input type="url" id="programs_img1" name="programs_img1" class="form-control" value={c('programs_img1')} placeholder="https://..." {isReadOnly ? 'readonly' : ''} />
+          <p class="form-hint">Left photo in the two large service images on the home page programs section.</p>
+        </div>
+        <div class="form-group">
+          <label for="programs_img2">Service Photo 2 URL</label>
+          <input type="url" id="programs_img2" name="programs_img2" class="form-control" value={c('programs_img2')} placeholder="https://..." {isReadOnly ? 'readonly' : ''} />
+          <p class="form-hint">Right photo in the two large service images.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Programs content -->
+    <div class="dash-card">
+      <div class="dash-card-title">Programs — Titles & Descriptions</div>
+      {[
+        { titleKey: 'program_meals_title',      descKey: 'program_meals_desc',      needKey: 'program_meals_need',      impactKey: 'program_meals_impact',      label: 'School Lunch Program' },
+        { titleKey: 'program_uniform_title',    descKey: 'program_uniform_desc',    needKey: 'program_uniform_need',    impactKey: 'program_uniform_impact',    label: 'Uniform Support' },
+        { titleKey: 'program_stationery_title', descKey: 'program_stationery_desc', needKey: 'program_stationery_need', impactKey: 'program_stationery_impact', label: 'Stationery & Books' },
+        { titleKey: 'program_desks_title',      descKey: 'program_desks_desc',      needKey: 'program_desks_need',      impactKey: 'program_desks_impact',      label: 'Desks & Furniture' },
+        { titleKey: 'program_education_title',  descKey: 'program_education_desc',  needKey: 'program_education_need',  impactKey: 'program_education_impact',  label: 'Quality Education' },
+      ].map(({ titleKey, descKey, needKey, impactKey, label }) => (
+        <div class="program-editor-block">
+          <p class="program-label">{label}</p>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Title</label>
+              <input type="text" name={titleKey} class="form-control" value={c(titleKey)} {isReadOnly ? 'readonly' : ''} />
+            </div>
+            <div class="form-group">
+              <label>Need line <span class="form-hint" style="display:inline">(e.g. "Sponsor a child's meals")</span></label>
+              <input type="text" name={needKey} class="form-control" value={c(needKey)} {isReadOnly ? 'readonly' : ''} />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Description</label>
+            <textarea name={descKey} class="form-control" rows="3" {isReadOnly ? 'readonly' : ''}>{c(descKey)}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Impact statement</label>
+            <input type="text" name={impactKey} class="form-control" value={c(impactKey)} {isReadOnly ? 'readonly' : ''} />
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <!-- Programs Urgent Appeal -->
+    <div class="dash-card">
+      <div class="dash-card-title">Programs Page — Urgent Appeal</div>
+      <div class="form-group">
+        <label for="programs_urgent_title">Urgent Appeal Heading</label>
+        <input type="text" id="programs_urgent_title" name="programs_urgent_title" class="form-control" value={c('programs_urgent_title', 'Our Most Urgent Need: A New School Space')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label for="programs_urgent_text">Urgent Appeal Text</label>
+        <textarea id="programs_urgent_text" name="programs_urgent_text" class="form-control" rows="3" {isReadOnly ? 'readonly' : ''}>{c('programs_urgent_text', 'Marina Secondary is currently operating from a space that is inadequate for our growing student body in Mukuru kwa Njenga. We need your help to secure a permanent, safe facility that can serve hundreds more children for generations to come.')}</textarea>
+      </div>
+    </div>
+
+    <!-- Donation Tiers -->
+    <div class="dash-card">
+      <div class="dash-card-title">Programs Page — Donation Tiers</div>
+      <p class="form-hint" style="margin-bottom:1rem">The four donation amount cards shown at the bottom of the Programs page.</p>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="donate_tier1_amount">Tier 1 Amount</label>
+          <input type="text" id="donate_tier1_amount" name="donate_tier1_amount" class="form-control" value={c('donate_tier1_amount', 'KES 500')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="donate_tier1_desc">Tier 1 Description</label>
+          <input type="text" id="donate_tier1_desc" name="donate_tier1_desc" class="form-control" value={c('donate_tier1_desc', 'Provides stationery for one student for a full term')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="donate_tier2_amount">Tier 2 Amount</label>
+          <input type="text" id="donate_tier2_amount" name="donate_tier2_amount" class="form-control" value={c('donate_tier2_amount', 'KES 2,000')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="donate_tier2_desc">Tier 2 Description</label>
+          <input type="text" id="donate_tier2_desc" name="donate_tier2_desc" class="form-control" value={c('donate_tier2_desc', 'Covers one student\'s school meals for an entire month')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="donate_tier3_amount">Tier 3 Amount</label>
+          <input type="text" id="donate_tier3_amount" name="donate_tier3_amount" class="form-control" value={c('donate_tier3_amount', 'KES 3,500')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="donate_tier3_desc">Tier 3 Description</label>
+          <input type="text" id="donate_tier3_desc" name="donate_tier3_desc" class="form-control" value={c('donate_tier3_desc', 'Provides a complete uniform set for one student')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+    </div>
+
+    <!-- About Page -->
+    <div class="dash-card">
+      <div class="dash-card-title">About Page</div>
+      <div class="form-group">
+        <label for="about_hero_subtitle">Hero Subtitle</label>
+        <input type="text" id="about_hero_subtitle" name="about_hero_subtitle" class="form-control" value={c('about_hero_subtitle')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="about_mission_title">Mission Title</label>
+          <input type="text" id="about_mission_title" name="about_mission_title" class="form-control" value={c('about_mission_title')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="about_vision_title">Vision Title</label>
+          <input type="text" id="about_vision_title" name="about_vision_title" class="form-control" value={c('about_vision_title')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="about_mission_text">Mission Text</label>
+        <textarea id="about_mission_text" name="about_mission_text" class="form-control" rows="3" {isReadOnly ? 'readonly' : ''}>{c('about_mission_text')}</textarea>
+      </div>
+      <div class="form-group">
+        <label for="about_vision_text">Vision Text</label>
+        <textarea id="about_vision_text" name="about_vision_text" class="form-control" rows="3" {isReadOnly ? 'readonly' : ''}>{c('about_vision_text')}</textarea>
+      </div>
+      <div class="form-group">
+        <label for="about_history_title">History Section Title</label>
+        <input type="text" id="about_history_title" name="about_history_title" class="form-control" value={c('about_history_title')} {isReadOnly ? 'readonly' : ''} />
+      </div>
+      <div class="form-group">
+        <label for="about_history_text">History / Our Story</label>
+        <textarea id="about_history_text" name="about_history_text" class="form-control" rows="5" {isReadOnly ? 'readonly' : ''}>{c('about_history_text')}</textarea>
+      </div>
+    </div>
+
+    <!-- Founder -->
+    <div class="dash-card">
+      <div class="dash-card-title">About Page — Founder</div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="founder_name">Founder Name</label>
+          <input type="text" id="founder_name" name="founder_name" class="form-control" value={c('founder_name')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="founder_title">Title / Role</label>
+          <input type="text" id="founder_title" name="founder_title" class="form-control" value={c('founder_title')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+
+      <!-- Founder photo picker — same pattern as hero slides -->
+      <div class="form-group">
+        <label>Founder Photo</label>
+        <input type="hidden" id="founder_image_url" name="founder_image_url" value={c('founder_image_url')} />
+        <div class="founder-picker">
+          <div class="founder-preview">
+            {c('founder_image_url') ? (
+              <img id="founder-img" src={c('founder_image_url')} alt="Founder photo preview" />
+            ) : (
+              <img id="founder-img" src="" alt="Founder photo preview" style="display:none" />
+            )}
+            {!c('founder_image_url') && (
+              <div class="founder-placeholder" id="founder-placeholder">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>No photo set</span>
+              </div>
+            )}
+            <!-- Upload progress overlay -->
+            <div class="upload-overlay" id="founder-overlay" hidden>
+              <canvas id="founder-progress" width="72" height="72"></canvas>
+              <span class="upload-pct" id="founder-pct">0%</span>
+            </div>
+          </div>
+          {!isReadOnly && (
+            <div class="hero-img-actions">
+              <button type="button" class="btn btn-sm btn-outline" id="founder-pick-btn">📂 Library</button>
+              <label class="btn btn-primary btn-sm hero-upload-btn">
+                <input type="file" accept="image/*" id="founder-file-input" />
+                ⬆ Upload Photo
+              </label>
+              <button type="button" class="btn btn-sm" id="founder-clear-btn" style={c('founder_image_url') ? '' : 'display:none'}>✕ Remove</button>
+            </div>
+          )}
+        </div>
+        <div id="founder-upload-status" class="hero-save-status" style="margin-top:0.5rem" hidden></div>
+      </div>
+
+      <div class="form-group">
+        <label for="founder_bio">Bio</label>
+        <textarea id="founder_bio" name="founder_bio" class="form-control" rows="5" {isReadOnly ? 'readonly' : ''}>{c('founder_bio')}</textarea>
+      </div>
+    </div>
+
+    <!-- Board Members -->
+    <div class="dash-card">
+      <div class="dash-card-title">About Page — Board of Directors</div>
+      <!-- Hidden input that holds the serialised JSON submitted with the form -->
+      <input type="hidden" id="board_members" name="board_members" value={c('board_members', '[]')} />
+
+      <div id="board-rows" class="board-rows">
+        <!-- Rows injected by JS on load -->
+      </div>
+
+      {!isReadOnly && (
+        <button type="button" id="board-add-btn" class="btn btn-sm btn-outline" style="margin-top:0.75rem">
+          + Add Board Member
+        </button>
+      )}
+
+      <p id="board-empty-hint" class="form-hint" style="margin-top:0.5rem">No board members yet. Click "+ Add Board Member" to start.</p>
+    </div>
+
+    <!-- Gallery Intro -->
+    <div class="dash-card">
+      <div class="dash-card-title">Gallery Page</div>
+      <div class="form-group">
+        <label for="gallery_intro">Gallery Intro Text</label>
+        <textarea id="gallery_intro" name="gallery_intro" class="form-control" rows="2" {isReadOnly ? 'readonly' : ''}>{c('gallery_intro')}</textarea>
+      </div>
+    </div>
+
+    <!-- Contact Info -->
+    <div class="dash-card">
+      <div class="dash-card-title">Contact Information</div>
+      <div class="form-row-3">
+        <div class="form-group">
+          <label for="contact_address">Address</label>
+          <input type="text" id="contact_address" name="contact_address" class="form-control" value={c('contact_address')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="contact_phone">Phone</label>
+          <input type="text" id="contact_phone" name="contact_phone" class="form-control" value={c('contact_phone')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+        <div class="form-group">
+          <label for="contact_email">Email</label>
+          <input type="email" id="contact_email" name="contact_email" class="form-control" value={c('contact_email')} {isReadOnly ? 'readonly' : ''} />
+        </div>
+      </div>
+    </div>
+
+    {!isReadOnly && (
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          Save All Changes
+        </button>
+        <p class="save-hint">Changes take effect immediately on the live website.</p>
+      </div>
+    )}
+  </form>
+</DashboardLayout>
+
+<script>
+  // ─── Shared: draw arc progress ring ──────────────────────────────────────
+  function drawRing(canvasId: string, pct: number) {
+    const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const cx = 36, cy = 36, r = 28, lw = 5;
+    ctx.clearRect(0, 0, 72, 72);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = lw; ctx.stroke();
+    if (pct > 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * pct / 100));
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.stroke();
+    }
+  }
+
+  // ─── Shared: XHR upload with progress ────────────────────────────────────
+  function uploadFile(
+    file: File, overlayId: string, canvasId: string, pctId: string,
+    onSuccess: (url: string, name: string) => void,
+    onError:   (msg: string) => void,
+  ) {
+    const overlay = document.getElementById(overlayId);
+    const pctEl   = document.getElementById(pctId);
+    if (overlay) overlay.hidden = false;
+    if (pctEl)   pctEl.textContent = '0%';
+    drawRing(canvasId, 0);
+    const fd = new FormData(); fd.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.upload.addEventListener('progress', (e) => {
+      if (!e.lengthComputable) return;
+      const pct = (e.loaded / e.total) * 100;
+      if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+      drawRing(canvasId, pct);
+    });
+    xhr.addEventListener('load', () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        let msg = 'Upload failed.';
+        try { msg = JSON.parse(xhr.responseText).error ?? msg; } catch { /**/ }
+        if (overlay) overlay.hidden = true;
+        onError(msg); return;
+      }
+      let json: { url?: string; name?: string } = {};
+      try { json = JSON.parse(xhr.responseText); } catch { /**/ }
+      if (!json.url) { if (overlay) overlay.hidden = true; onError('No URL returned.'); return; }
+      if (pctEl) pctEl.textContent = '100%';
+      drawRing(canvasId, 100);
+      setTimeout(() => { if (overlay) overlay.hidden = true; onSuccess(json.url!, json.name ?? ''); }, 350);
+    });
+    xhr.addEventListener('error', () => { if (overlay) overlay.hidden = true; onError('Network error.'); });
+    xhr.open('POST', '/api/upload'); xhr.send(fd);
+  }
+
+  // ─── Shared: add image to the picker modal grid ───────────────────────────
+  function addToModalGrid(url: string, name: string) {
+    const grid = document.getElementById('media-modal-grid');
+    if (!grid) return;
+    const item = document.createElement('button');
+    item.type = 'button'; item.className = 'media-modal-item';
+    item.title = name; item.dataset.url = url;
+    item.innerHTML = `<img src="${url}" alt="" loading="lazy" />`;
+    grid.querySelector('.media-modal-empty')?.remove();
+    grid.appendChild(item);
+  }
+
+  // ─── Media library modal (shared by hero + founder + board members) ─────────
+  const mediaModal = document.getElementById('media-modal') as HTMLDivElement;
+  const mediaModalSlide = document.getElementById('media-modal-slide') as HTMLSpanElement;
+  let modalTarget: 'hero' | 'founder' | 'board-member' = 'hero';
+  let activeSlide: string | null = null;
+  let currentBoardRow: HTMLElement | null = null;
+
+  function openModal(target: 'hero' | 'founder', slide = '') {
+    modalTarget = target;
+    activeSlide = slide;
+    if (mediaModalSlide) mediaModalSlide.textContent = target === 'founder' ? 'Founder Photo' : `Slide ${slide}`;
+    mediaModal.hidden = false;
+  }
+  function closeModal() { mediaModal.hidden = true; activeSlide = null; currentBoardRow = null; }
+
+  document.getElementById('media-modal-grid')?.addEventListener('click', (e) => {
+    const target = (e.target as HTMLElement).closest<HTMLElement>('.media-modal-item');
+    if (!target) return;
+    const url = target.dataset.url ?? '';
+    if (modalTarget === 'founder') {
+      setFounderImage(url);
+    } else if (modalTarget === 'board-member' && currentBoardRow) {
+      const photoUrlInp = currentBoardRow.querySelector<HTMLInputElement>('.board-row-photo-url')!;
+      let imgEl         = currentBoardRow.querySelector<HTMLImageElement>('.board-row-photo-img');
+      const ph          = currentBoardRow.querySelector<HTMLElement>('.board-row-photo-placeholder');
+      const clearBtn    = currentBoardRow.querySelector<HTMLButtonElement>('.board-row-clear-photo');
+      if (!imgEl) {
+        imgEl = document.createElement('img');
+        imgEl.className = 'board-row-photo-img'; imgEl.alt = '';
+        const overlay = currentBoardRow.querySelector('.board-row-overlay')!;
+        currentBoardRow.querySelector('.board-row-photo-wrap')!.insertBefore(imgEl, overlay);
+      }
+      imgEl.src = url; imgEl.style.display = 'block';
+      if (ph) ph.style.display = 'none';
+      if (clearBtn) clearBtn.style.display = '';
+      photoUrlInp.value = url;
+      serializeBoard();
+    } else if (activeSlide) {
+      setSlideImage(activeSlide, url);
+    }
+    closeModal();
+  });
+  mediaModal?.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeModal));
+
+  // ─── Small ring helper for board member photo uploads ────────────────────
+  function drawBoardRing(canvas: HTMLCanvasElement, pct: number) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const cx = 28, cy = 28, r = 22, lw = 4;
+    ctx.clearRect(0, 0, 56, 56);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = lw; ctx.stroke();
+    if (pct > 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * pct / 100));
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.stroke();
+    }
+  }
+
+  // ─── Hero slide pickers ───────────────────────────────────────────────────
+  function setSlideImage(n: string, url: string) {
+    const input    = document.getElementById(`hero_slide${n}_image`) as HTMLInputElement | null;
+    const img      = document.getElementById(`hero-img-${n}`) as HTMLImageElement | null;
+    const clearBtn = document.getElementById(`hero-clear-${n}`) as HTMLButtonElement | null;
+    const fallback = document.querySelector<HTMLElement>(`.hero-img-picker[data-slide="${n}"]`)?.dataset.fallback ?? '';
+    if (input)    input.value = url;
+    if (img)      img.src = url || fallback;
+    if (clearBtn) clearBtn.style.display = url ? '' : 'none';
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(btn =>
+    btn.addEventListener('click', () => openModal('hero', btn.dataset.pick!))
+  );
+  document.querySelectorAll<HTMLButtonElement>('.hero-clear-btn').forEach(btn => {
+    btn.addEventListener('click', () => setSlideImage(btn.id.replace('hero-clear-', ''), ''));
+  });
+  document.querySelectorAll<HTMLInputElement>('.hero-file-input').forEach(input => {
+    input.addEventListener('change', () => {
+      const n = input.dataset.upload!;
+      const file = input.files?.[0]; input.value = '';
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { alert('Only image files are allowed.'); return; }
+      if (file.size > 5 * 1024 * 1024) { alert('Max 5 MB.'); return; }
+      const img = document.getElementById(`hero-img-${n}`) as HTMLImageElement | null;
+      const localUrl = URL.createObjectURL(file);
+      if (img) img.src = localUrl;
+      uploadFile(file, `hero-overlay-${n}`, `hero-progress-${n}`, `hero-pct-${n}`,
+        (url, name) => { URL.revokeObjectURL(localUrl); setSlideImage(n, url); addToModalGrid(url, name); },
+        (msg)       => {
+          URL.revokeObjectURL(localUrl); alert(msg);
+          // Revert preview — read from hidden input, NOT from img.src
+          const prevUrl = (document.getElementById(`hero_slide${n}_image`) as HTMLInputElement)?.value ?? '';
+          const fb      = document.querySelector<HTMLElement>(`.hero-img-picker[data-slide="${n}"]`)?.dataset.fallback ?? '';
+          if (img) img.src = prevUrl || fb;
+        }
+      );
+    });
+  });
+
+  document.getElementById('hero-save-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('hero-save-btn') as HTMLButtonElement;
+    const st  = document.getElementById('hero-save-status') as HTMLElement;
+    const v1  = (document.getElementById('hero_slide1_image') as HTMLInputElement)?.value ?? '';
+    const v2  = (document.getElementById('hero_slide2_image') as HTMLInputElement)?.value ?? '';
+    const v3  = (document.getElementById('hero_slide3_image') as HTMLInputElement)?.value ?? '';
+    btn.disabled = true; btn.textContent = 'Saving…'; st.hidden = true;
+    try {
+      const res  = await fetch('/api/save-hero-images', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ hero_slide1_image:v1, hero_slide2_image:v2, hero_slide3_image:v3 }) });
+      const json = await res.json();
+      st.hidden = false;
+      st.className = res.ok ? 'hero-save-status hero-save-ok' : 'hero-save-status hero-save-err';
+      st.textContent = res.ok ? '✓ Carousel images saved to the live website.' : '✗ ' + (json.error ?? 'Save failed.');
+    } catch { st.hidden=false; st.className='hero-save-status hero-save-err'; st.textContent='✗ Network error.'; }
+    finally {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Carousel Images';
+    }
+  });
+
+  // ─── Founder photo picker ─────────────────────────────────────────────────
+  function setFounderImage(url: string) {
+    const input = document.getElementById('founder_image_url') as HTMLInputElement | null;
+    const img   = document.getElementById('founder-img')        as HTMLImageElement | null;
+    const ph    = document.getElementById('founder-placeholder');
+    const clr   = document.getElementById('founder-clear-btn')  as HTMLButtonElement | null;
+    // Always write the value directly — never derive it from img.src
+    if (input) input.value = url;
+    if (img) {
+      if (url) {
+        img.src = url;
+        img.style.display = 'block';
+      } else {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+      }
+    }
+    if (ph)  ph.style.display = url ? 'none' : 'flex';
+    if (clr) clr.style.display = url ? '' : 'none';
+  }
+  document.getElementById('founder-pick-btn')?.addEventListener('click', () => openModal('founder'));
+  document.getElementById('founder-clear-btn')?.addEventListener('click', () => setFounderImage(''));
+  document.getElementById('founder-file-input')?.addEventListener('change', (e) => {
+    const inp  = e.currentTarget as HTMLInputElement;
+    const file = inp.files?.[0]; inp.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { alert('Only image files are allowed.'); return; }
+    if (file.size > 5 * 1024 * 1024) { alert('Max 5 MB.'); return; }
+    const img = document.getElementById('founder-img') as HTMLImageElement | null;
+    const ph  = document.getElementById('founder-placeholder');
+    const st  = document.getElementById('founder-upload-status');
+    const localUrl = URL.createObjectURL(file);
+    if (img) { img.src = localUrl; img.style.display = 'block'; }
+    if (ph)  ph.style.display = 'none';
+    uploadFile(file, 'founder-overlay', 'founder-progress', 'founder-pct',
+      (url, name) => {
+        URL.revokeObjectURL(localUrl); setFounderImage(url); addToModalGrid(url, name);
+        if (st) { st.hidden=false; st.className='hero-save-status hero-save-ok'; st.textContent='✓ Photo uploaded. Click "Save All Changes" to publish.'; }
+      },
+      (msg) => {
+        URL.revokeObjectURL(localUrl);
+        // Revert to the previously saved URL (read from hidden input, NOT from img.src)
+        const prevUrl = (document.getElementById('founder_image_url') as HTMLInputElement)?.value ?? '';
+        setFounderImage(prevUrl);
+        if (st) { st.hidden=false; st.className='hero-save-status hero-save-err'; st.textContent='✗ ' + msg; }
+      }
+    );
+  });
+
+  // ─── Board of Directors row editor ───────────────────────────────────────
+  const boardInput  = document.getElementById('board_members') as HTMLInputElement | null;
+  const boardRows   = document.getElementById('board-rows')    as HTMLDivElement   | null;
+  const boardHint   = document.getElementById('board-empty-hint');
+  const isReadOnly  = !document.getElementById('board-add-btn');
+
+  function serializeBoard() {
+    if (!boardRows || !boardInput) return;
+    const data = Array.from(boardRows.querySelectorAll<HTMLElement>('.board-row')).map(row => ({
+      name:      (row.querySelector<HTMLInputElement>('.board-row-name')?.value      ?? '').trim(),
+      role:      (row.querySelector<HTMLInputElement>('.board-row-role')?.value      ?? '').trim(),
+      photo_url: (row.querySelector<HTMLInputElement>('.board-row-photo-url')?.value ?? '').trim(),
+    })).filter(m => m.name || m.role);
+    boardInput.value = JSON.stringify(data);
+    if (boardHint) boardHint.style.display = boardRows.children.length === 0 ? '' : 'none';
+  }
+
+  function createBoardRow(name = '', role = '', photo_url = '') {
+    const rowId = `board-row-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+    const row = document.createElement('div');
+    row.className = 'board-row';
+    row.dataset.rowId = rowId;
+    row.innerHTML = `
+      <div class="board-row-body">
+        <div class="board-row-photo-wrap">
+          ${photo_url
+            ? `<img class="board-row-photo-img" src="${photo_url.replace(/"/g,'&quot;')}" alt="" />`
+            : `<div class="board-row-photo-placeholder"><svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>`
+          }
+          <div class="upload-overlay board-row-overlay" hidden>
+            <canvas class="board-row-canvas" width="56" height="56"></canvas>
+            <span class="upload-pct board-row-pct">0%</span>
+          </div>
+        </div>
+        <div class="board-row-fields">
+          <input type="text"   class="form-control board-row-name"      placeholder="Full name"               value="${name.replace(/"/g,'&quot;')}"      ${isReadOnly ? 'readonly' : ''} />
+          <input type="text"   class="form-control board-row-role"      placeholder="Role (e.g. Chairperson)" value="${role.replace(/"/g,'&quot;')}"      ${isReadOnly ? 'readonly' : ''} />
+          <input type="hidden" class="board-row-photo-url" value="${photo_url.replace(/"/g,'&quot;')}" />
+          ${!isReadOnly ? `
+            <div class="board-row-photo-actions">
+              <label class="btn btn-sm hero-upload-btn" style="font-size:0.78rem; padding:0.25rem 0.6rem;">
+                <input type="file" accept="image/*" class="board-row-file-input hero-file-input" style="display:none" />
+                ⬆ Photo
+              </label>
+              <button type="button" class="btn btn-sm board-row-lib-btn" style="font-size:0.78rem; padding:0.25rem 0.6rem;">📂</button>
+              <button type="button" class="board-row-clear-photo btn btn-sm" style="font-size:0.78rem; padding:0.25rem 0.6rem; display:${photo_url ? '' : 'none'}">✕</button>
+            </div>
+          ` : ''}
+        </div>
+        ${!isReadOnly ? `<button type="button" class="board-row-remove btn btn-sm" aria-label="Remove member">✕</button>` : ''}
+      </div>
+    `;
+
+    row.querySelector('.board-row-name')?.addEventListener('input', serializeBoard);
+    row.querySelector('.board-row-role')?.addEventListener('input', serializeBoard);
+    row.querySelector('.board-row-remove')?.addEventListener('click', () => { row.remove(); serializeBoard(); });
+
+    // Per-member photo upload
+    row.querySelector<HTMLInputElement>('.board-row-file-input')?.addEventListener('change', (e) => {
+      const inp  = e.currentTarget as HTMLInputElement;
+      const file = inp.files?.[0]; inp.value = '';
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { alert('Only image files are allowed.'); return; }
+      if (file.size > 5 * 1024 * 1024)    { alert('Max 5 MB.'); return; }
+
+      const photoWrap    = row.querySelector<HTMLElement>('.board-row-photo-wrap')!;
+      const overlay      = row.querySelector<HTMLElement>('.board-row-overlay')!;
+      const canvas       = row.querySelector<HTMLCanvasElement>('.board-row-canvas')!;
+      const pctEl        = row.querySelector<HTMLElement>('.board-row-pct')!;
+      const photoUrlInp  = row.querySelector<HTMLInputElement>('.board-row-photo-url')!;
+      const clearBtn     = row.querySelector<HTMLButtonElement>('.board-row-clear-photo');
+
+      // Show local preview
+      let imgEl = photoWrap.querySelector<HTMLImageElement>('.board-row-photo-img');
+      const ph  = photoWrap.querySelector<HTMLElement>('.board-row-photo-placeholder');
+      if (!imgEl) {
+        imgEl = document.createElement('img');
+        imgEl.className = 'board-row-photo-img';
+        imgEl.alt = '';
+        photoWrap.insertBefore(imgEl, overlay);
+      }
+      const localUrl = URL.createObjectURL(file);
+      imgEl.src = localUrl;
+      if (ph) ph.style.display = 'none';
+
+      // Show overlay
+      overlay.hidden = false;
+      pctEl.textContent = '0%';
+      drawBoardRing(canvas, 0);
+
+      const fd = new FormData(); fd.append('file', file);
+      const xhr = new XMLHttpRequest();
+      xhr.upload.addEventListener('progress', (ev) => {
+        if (!ev.lengthComputable) return;
+        const pct = (ev.loaded / ev.total) * 100;
+        pctEl.textContent = `${Math.round(pct)}%`;
+        drawBoardRing(canvas, pct);
+      });
+      xhr.addEventListener('load', () => {
+        URL.revokeObjectURL(localUrl);
+        overlay.hidden = true;
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let msg = 'Upload failed.';
+          try { msg = JSON.parse(xhr.responseText).error ?? msg; } catch { /**/ }
+          alert(msg);
+          return;
+        }
+        let json: { url?: string; name?: string } = {};
+        try { json = JSON.parse(xhr.responseText); } catch { /**/ }
+        if (!json.url) { alert('No URL returned.'); return; }
+        imgEl!.src = json.url;
+        photoUrlInp.value = json.url;
+        if (clearBtn) clearBtn.style.display = '';
+        addToModalGrid(json.url, json.name ?? '');
+        serializeBoard();
+      });
+      xhr.addEventListener('error', () => { URL.revokeObjectURL(localUrl); overlay.hidden = true; alert('Network error.'); });
+      xhr.open('POST', '/api/upload'); xhr.send(fd);
+    });
+
+    // Per-member library pick — reuse shared modal, store target row
+    row.querySelector('.board-row-lib-btn')?.addEventListener('click', () => {
+      currentBoardRow = row;
+      modalTarget = 'board-member';
+      if (mediaModalSlide) mediaModalSlide.textContent = 'Board Member Photo';
+      mediaModal.hidden = false;
+    });
+
+    // Clear photo
+    row.querySelector('.board-row-clear-photo')?.addEventListener('click', () => {
+      const photoUrlInp = row.querySelector<HTMLInputElement>('.board-row-photo-url')!;
+      const imgEl       = row.querySelector<HTMLImageElement>('.board-row-photo-img');
+      const ph          = row.querySelector<HTMLElement>('.board-row-photo-placeholder');
+      const clearBtn    = row.querySelector<HTMLButtonElement>('.board-row-clear-photo');
+      photoUrlInp.value = '';
+      if (imgEl) imgEl.style.display = 'none';
+      if (ph)    ph.style.display = 'flex';
+      if (clearBtn) clearBtn.style.display = 'none';
+      serializeBoard();
+    });
+
+    return row;
+  }
+
+  try {
+    const existing: { name: string; role: string; photo_url?: string }[] = JSON.parse(boardInput?.value || '[]');
+    existing.forEach(m => boardRows?.appendChild(createBoardRow(m.name, m.role, m.photo_url ?? '')));
+  } catch { /**/ }
+  if (boardHint) boardHint.style.display = (boardRows?.children.length === 0) ? '' : 'none';
+
+  document.getElementById('board-add-btn')?.addEventListener('click', () => {
+    boardRows?.appendChild(createBoardRow()); serializeBoard();
+    boardRows?.lastElementChild?.querySelector<HTMLInputElement>('.board-row-name')?.focus();
+  });
+
+  // Serialize board right before the form POSTs so the browser
+  // sends the JS-built values, not the stale server-rendered ones.
+  document.getElementById('content-form')?.addEventListener('submit', () => {
+    serializeBoard();
+  });
+
+
+</script>
+
+<style>
+/* ── Hero image picker ─────────────────────────────────────────────────── */
+.hero-img-picker { display: flex; gap: 1rem; align-items: flex-start; }
+.hero-img-preview {
+  position: relative; width: 240px; height: 135px; flex-shrink: 0;
+  border: 2px solid var(--color-gray-200); border-radius: var(--radius-md); overflow: hidden;
+  background: var(--color-gray-100);
+}
+.hero-img-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hero-img-badge {
+  position: absolute; left: 0; bottom: 0; right: 0;
+  background: rgba(28,43,34,0.85); color: #fff;
+  font-size: 0.7rem; font-weight: 600; padding: 3px 8px; text-align: center; pointer-events: none;
+}
+/* Upload overlay */
+.upload-overlay {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  background: rgba(10,30,15,0.65); backdrop-filter: blur(2px);
+}
+.upload-overlay[hidden] { display: none; }
+.upload-overlay canvas { display: block; }
+.upload-pct { color: #fff; font-size: 1rem; font-weight: 700; font-family: 'Inter', system-ui, sans-serif; }
+.hero-img-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+.hero-file-input { display: none; }
+.hero-upload-btn { cursor: pointer; }
+/* Save row */
+.hero-save-row { display: flex; align-items: center; gap: 1rem; padding-top: 0.5rem; }
+.hero-save-status { font-size: 0.88rem; font-weight: 600; padding: 0.4rem 0.8rem; border-radius: var(--radius-md, 6px); }
+.hero-save-status[hidden] { display: none; }
+.hero-save-ok  { background: #d4edda; color: #1a4731; border: 1px solid #a3d9b1; }
+.hero-save-err { background: #fde8e8; color: #7b1a1a; border: 1px solid #f5c6c6; }
+
+/* ── Founder photo picker ───────────────────────────────────────────────── */
+.founder-picker { display: flex; gap: 1rem; align-items: flex-start; }
+.founder-preview {
+  position: relative; width: 320px; height: 320px; flex-shrink: 0;
+  border: 2px solid var(--color-gray-200); border-radius: var(--radius-md); overflow: hidden;
+  background: var(--color-gray-100);
+}
+.founder-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.founder-placeholder {
+  width: 100%; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0.4rem;
+  color: var(--color-text-muted, #888); font-size: 0.75rem; text-align: center; padding: 0.5rem;
+}
+
+/* ── Board row editor ───────────────────────────────────────────────────── */
+.board-rows { display: flex; flex-direction: column; gap: 0.75rem; }
+.board-row { }
+.board-row-body { display: flex; align-items: flex-start; gap: 0.75rem; }
+.board-row-photo-wrap {
+  position: relative; flex-shrink: 0;
+  width: 128px; height: 128px;
+  border: 2px solid var(--color-gray-200); border-radius: var(--radius-md, 8px);
+  overflow: hidden; background: var(--color-gray-100);
+}
+.board-row-photo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.board-row-photo-placeholder {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--color-text-muted, #aaa);
+}
+.board-row-fields { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; }
+.board-row-photo-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.1rem; }
+.board-row-remove {
+  flex-shrink: 0; align-self: flex-start; margin-top: 0.3rem;
+  padding: 0.3rem 0.6rem; font-size: 0.8rem;
+  background: none; border: 1px solid var(--color-gray-200); border-radius: var(--radius-md, 6px);
+  color: var(--color-text-muted); cursor: pointer; transition: all 0.15s;
+}
+.board-row-remove:hover { background: #fde8e8; border-color: #f5c6c6; color: #7b1a1a; }
+
+/* ── Media library modal ────────────────────────────────────────────────── */
+.media-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }
+.media-modal[hidden] { display: none; }
+.media-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.5); }
+.media-modal-dialog {
+  position: relative; background: var(--color-white, #fff);
+  border-radius: var(--radius-lg, 12px); box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+  width: min(680px, 92vw); max-height: 80vh; display: flex; flex-direction: column; padding: 1.25rem;
+}
+.media-modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+.media-modal-close { background: none; border: none; font-size: 1.6rem; line-height: 1; cursor: pointer; color: var(--color-text-muted, #666); padding: 0 0.25rem; }
+.media-modal-close:hover { color: var(--color-red, #c0392b); }
+.media-modal-grid { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.6rem; }
+.media-modal-item { padding: 0; border: 2px solid var(--color-gray-200, #e2e8e4); border-radius: var(--radius-md, 8px); overflow: hidden; background: none; cursor: pointer; transition: border-color 0.15s, transform 0.15s; aspect-ratio: 16/9; }
+.media-modal-item:hover { border-color: var(--color-green-light, #40916c); transform: translateY(-2px); }
+.media-modal-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-modal-empty { grid-column: 1/-1; color: var(--color-text-muted, #666); font-size: 0.9rem; }
+
+/* ── Layout helpers ─────────────────────────────────────────────────────── */
+.form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
+.form-actions { display: flex; align-items: center; gap: 1.5rem; padding: 1rem 0 2rem; }
+.save-hint { font-size: 0.82rem; color: var(--color-text-muted); margin: 0; }
+.program-editor-block { border-top: 1px solid var(--color-gray-200); padding-top: 1.25rem; margin-top: 1.25rem; }
+.program-editor-block:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+.program-label { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-green-light); margin-bottom: 0.75rem; }
+code { background: var(--color-gray-100); padding: 1px 5px; border-radius: 0; font-size: 0.8rem; font-family: monospace; }
+@media (max-width: 768px) { .form-row-2, .form-row-3 { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .hero-img-picker, .founder-picker { flex-direction: column; } .board-row-fields { grid-template-columns: 1fr; } }
+</style>

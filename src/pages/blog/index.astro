@@ -1,0 +1,177 @@
+---
+export const prerender = false;
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { createSupabaseServerClient } from '../../lib/supabaseServer';
+
+const supabase = createSupabaseServerClient(Astro);
+const { data: posts } = await supabase
+  .from('posts')
+  .select('id, title, slug, body, cover_image_url, created_at')
+  .eq('published', true)
+  .order('created_at', { ascending: false });
+
+function formatDate(d: string) {
+  return new Date(d).toLocaleDateString('en-KE', { year: 'numeric', month: 'long', day: 'numeric' });
+}
+function excerpt(text: string, len = 155) {
+  if (!text) return 'Read the full story on our website.';
+  return text.length > len ? text.slice(0, len) + '…' : text;
+}
+---
+
+<BaseLayout
+  title="News & Stories"
+  description="Stories from Marina Secondary School — updates on our students, programs, and community in Mukuru kwa Njenga."
+>
+
+  <section class="page-hero">
+    <div class="container">
+      <span>News & Stories</span>
+      <h1>From Our Community</h1>
+      <p>Updates, stories, and milestones from Marina Secondary School and the children we serve in Mukuru kwa Njenga.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      {!posts || posts.length === 0 ? (
+        <div class="empty-state" role="status">
+          <div class="empty-icon" aria-hidden="true">📰</div>
+          <h2>No stories yet</h2>
+          <p>Check back soon — we'll be sharing updates about our students and community.</p>
+        </div>
+      ) : (
+        <div class="blog-grid">
+          {posts.map((post, i) => (
+            <article class={`blog-card ${i === 0 ? 'blog-card-featured' : ''}`}>
+              <a href={`/blog/${post.slug}`} class="blog-card-link" aria-label={`Read: ${post.title}`}>
+                {post.cover_image_url ? (
+                  <img
+                    src={post.cover_image_url}
+                    alt={`Cover image for ${post.title}`}
+                    class="blog-cover"
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                  />
+                ) : (
+                  <div class="blog-cover blog-cover-placeholder" aria-hidden="true">
+                    <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  </div>
+                )}
+              </a>
+              <div class="blog-card-body">
+                <time class="blog-date" datetime={post.created_at}>{formatDate(post.created_at)}</time>
+                <h2 class="blog-title">
+                  <a href={`/blog/${post.slug}`}>{post.title}</a>
+                </h2>
+                <p class="blog-excerpt">{excerpt(post.body ?? '')}</p>
+                <a href={`/blog/${post.slug}`} class="read-more">
+                  Read full story
+                  <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section class="blog-cta">
+    <div class="container text-center">
+      <h2>Stay Connected</h2>
+      <p>Follow our journey and help us write more stories of hope and transformation.</p>
+      <a href="/contact" class="btn btn-white btn-lg">Get Involved</a>
+    </div>
+  </section>
+
+</BaseLayout>
+
+<style>
+.page-hero-label {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-green-pale);
+  margin-bottom: 0.75rem;
+}
+.blog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+}
+.blog-card {
+  background: var(--color-white);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+}
+.blog-card:hover { box-shadow: var(--shadow-md); transform: translateY(-3px); }
+.blog-card-featured {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+}
+.blog-card-featured .blog-cover { height: 100%; min-height: 300px; }
+.blog-card-link { display: block; }
+.blog-cover {
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s;
+}
+.blog-card:hover .blog-cover { transform: scale(1.02); }
+.blog-cover-placeholder {
+  background: var(--color-green-tint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-gray-400);
+}
+.blog-card-body { padding: 1.75rem; flex: 1; display: flex; flex-direction: column; }
+.blog-date { font-size: 0.8rem; color: var(--color-text-muted); font-weight: 600; letter-spacing: 0.03em; }
+.blog-title { font-size: 1.15rem; margin: 0.5rem 0 0.75rem; line-height: 1.35; }
+.blog-title a { color: var(--color-green-dark); }
+.blog-title a:hover { color: var(--color-green-light); }
+.blog-card-featured .blog-title { font-size: 1.5rem; }
+.blog-excerpt { font-size: 0.9rem; color: var(--color-text-muted); line-height: 1.7; flex: 1; }
+.read-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 1.25rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-green-light);
+  transition: gap 0.2s;
+}
+.read-more:hover { color: var(--color-green-dark); gap: 0.6rem; }
+
+.empty-state { text-align: center; padding: 5rem 1rem; }
+.empty-icon { font-size: 4rem; margin-bottom: 1rem; }
+.empty-state h2 { margin-bottom: 0.75rem; }
+.empty-state p { color: var(--color-text-muted); }
+
+.blog-cta {
+  background: var(--color-green-dark);
+  padding: 5rem 0;
+  color: var(--color-white);
+}
+.blog-cta h2 { color: var(--color-white); margin-bottom: 0.75rem; }
+.blog-cta p { color: rgba(255,255,255,0.8); margin-bottom: 2rem; font-size: 1.05rem; }
+
+@media (max-width: 900px) {
+  .blog-grid { grid-template-columns: repeat(2, 1fr); }
+  .blog-card-featured { grid-column: auto; display: flex; flex-direction: column; }
+  .blog-card-featured .blog-cover { height: 220px; }
+}
+@media (max-width: 600px) {
+  .blog-grid { grid-template-columns: 1fr; }
+}
+</style>

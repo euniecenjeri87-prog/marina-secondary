@@ -1,0 +1,208 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import { getAdminClient } from '../../lib/supabaseAdmin';
+
+const profile = Astro.locals.profile;
+
+// Admin only
+if (profile?.role !== 'admin') {
+  return Astro.redirect('/dashboard');
+}
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+const supabase = Astro.locals.supabase;
+
+// Fetch all profiles
+const { data: profiles } = await supabase
+  .from('profiles')
+  .select('id, full_name, role, created_at')
+  .order('created_at', { ascending: true });
+
+// Get emails via admin client
+const adminClient = getAdminClient();
+const { data: { users: authUsers } } = await adminClient.auth.admin.listUsers();
+const emailMap: Record<string, string> = {};
+authUsers?.forEach(u => { emailMap[u.id] = u.email ?? '—'; });
+---
+
+<DashboardLayout title="Users">
+  <div class="dash-header">
+    <h1>User Management</h1>
+  </div>
+
+  {flash && <div class={`alert alert-${flashType}`} role="alert">{flash}</div>}
+  <div id="flash-msg" class="alert" style="display:none"></div>
+
+  <!-- Invite Form -->
+  <div class="dash-card" style="margin-bottom:1.5rem">
+    <div class="dash-card-title">Invite New User</div>
+    <div class="invite-form">
+      <div class="form-group" style="flex:1">
+        <label for="invite-email">Email Address</label>
+        <input type="email" id="invite-email" class="form-control" placeholder="staff@example.com" />
+      </div>
+      <div class="form-group">
+        <label for="invite-name">Full Name (optional)</label>
+        <input type="text" id="invite-name" class="form-control" placeholder="Jane Mwangi" />
+      </div>
+      <div class="form-group" style="align-self:flex-end">
+        <button type="button" id="invite-btn" class="btn btn-primary">Send Invite</button>
+      </div>
+    </div>
+    <p class="form-hint">An invitation email will be sent. New users are created with the <strong>Viewer</strong> role — upgrade after they accept.</p>
+  </div>
+
+  <!-- Users Table -->
+  <div class="dash-card">
+    <div class="dash-card-title">All Users ({profiles?.length ?? 0})</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Joined</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {profiles?.map(p => (
+            <tr data-user-id={p.id}>
+              <td><strong>{p.full_name || '—'}</strong></td>
+              <td style="font-size:0.88rem">{emailMap[p.id] ?? '—'}</td>
+              <td>
+                <select
+                  class="role-select form-control"
+                  data-user-id={p.id}
+                  data-current-role={p.role}
+                  style="padding:0.3rem 0.5rem; font-size:0.85rem; width:auto"
+                  disabled={p.id === Astro.locals.user?.id}
+                >
+                  <option value="viewer"  selected={p.role === 'viewer'}>Viewer</option>
+                  <option value="editor"  selected={p.role === 'editor'}>Editor</option>
+                  <option value="admin"   selected={p.role === 'admin'}>Admin</option>
+                </select>
+              </td>
+              <td style="font-size:0.82rem; white-space:nowrap">
+                {new Date(p.created_at).toLocaleDateString('en-KE', { year:'numeric', month:'short', day:'numeric' })}
+              </td>
+              <td>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="save-role-btn btn btn-outline btn-sm"
+                    data-user-id={p.id}
+                    disabled={p.id === Astro.locals.user?.id}
+                    title={p.id === Astro.locals.user?.id ? 'You cannot change your own role' : undefined}
+                  >
+                    Save Role
+                  </button>
+                  {p.id !== Astro.locals.user?.id && (
+                    <button
+                      type="button"
+                      class="delete-user-btn btn btn-danger btn-sm"
+                      data-user-id={p.id}
+                      data-name={p.full_name ?? emailMap[p.id] ?? 'this user'}
+                    >
+                      Remove
+                    </button>
+                  )}
+                  {p.id === Astro.locals.user?.id && (
+                    <span style="font-size:0.72rem; color:var(--color-text-muted)">(You)</span>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</DashboardLayout>
+
+<script>
+  const flashEl = document.getElementById('flash-msg')!;
+
+  function showFlash(msg: string, type: 'success' | 'error') {
+    flashEl.className = `alert alert-${type}`;
+    flashEl.textContent = msg;
+    flashEl.style.display = 'block';
+    setTimeout(() => { flashEl.style.display = 'none'; }, 4000);
+  }
+
+  // Invite
+  document.getElementById('invite-btn')?.addEventListener('click', async () => {
+    const email = (document.getElementById('invite-email') as HTMLInputElement).value.trim();
+    const name  = (document.getElementById('invite-name')  as HTMLInputElement).value.trim();
+    if (!email) { showFlash('Please enter an email address.', 'error'); return; }
+
+    const btn = document.getElementById('invite-btn') as HTMLButtonElement;
+    btn.disabled = true; btn.textContent = 'Sending…';
+
+    const res  = await fetch('/api/invite-user', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email, full_name: name }) });
+    const json = await res.json();
+
+    if (res.ok) {
+      showFlash('Invitation sent to ' + email, 'success');
+      (document.getElementById('invite-email') as HTMLInputElement).value = '';
+      (document.getElementById('invite-name') as HTMLInputElement).value  = '';
+    } else {
+      showFlash(json.error ?? 'Failed to send invite.', 'error');
+    }
+    btn.disabled = false; btn.textContent = 'Send Invite';
+  });
+
+  // Save role
+  document.querySelectorAll<HTMLButtonElement>('.save-role-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const userId = btn.dataset.userId!;
+      const select = document.querySelector<HTMLSelectElement>(`.role-select[data-user-id="${userId}"]`);
+      const role   = select?.value;
+      if (!role) return;
+
+      btn.disabled = true; btn.textContent = 'Saving…';
+
+      const res  = await fetch('/api/update-role', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId, role }) });
+      const json = await res.json();
+
+      if (res.ok) {
+        showFlash('Role updated successfully.', 'success');
+        select.dataset.currentRole = role;
+      } else {
+        showFlash(json.error ?? 'Failed to update role.', 'error');
+      }
+      btn.disabled = false; btn.textContent = 'Save Role';
+    });
+  });
+
+  // Delete user
+  document.querySelectorAll<HTMLButtonElement>('.delete-user-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const userId = btn.dataset.userId!;
+      const name   = btn.dataset.name ?? 'this user';
+      if (!confirm(`Remove ${name}? This will permanently delete their account.`)) return;
+
+      btn.disabled = true; btn.textContent = 'Removing…';
+
+      const res  = await fetch('/api/delete-user', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId }) });
+      const json = await res.json();
+
+      if (res.ok) {
+        btn.closest('tr')?.remove();
+        showFlash('User removed.', 'success');
+      } else {
+        showFlash(json.error ?? 'Failed to remove user.', 'error');
+        btn.disabled = false; btn.textContent = 'Remove';
+      }
+    });
+  });
+</script>
+
+<style>
+.invite-form { display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
+.row-actions { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; }
+</style>

@@ -1,0 +1,102 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../../layouts/DashboardLayout.astro';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+if (profile?.role === 'viewer') {
+  // Viewers can read but can't create — just show list
+}
+
+const { data: posts } = await supabase
+  .from('posts')
+  .select('id, title, slug, published, created_at, updated_at')
+  .order('created_at', { ascending: false });
+
+function formatDate(d: string) {
+  return new Date(d).toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+---
+
+<DashboardLayout title="Blog Posts">
+  <div class="dash-header">
+    <h1>Blog Posts</h1>
+    {profile?.role !== 'viewer' && (
+      <a href="/dashboard/posts/new" class="btn btn-primary btn-sm">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Post
+      </a>
+    )}
+  </div>
+
+  <div class="dash-card">
+    {!posts || posts.length === 0 ? (
+      <div class="empty-posts">
+        <div class="empty-icon" aria-hidden="true">📝</div>
+        <h3>No posts yet</h3>
+        <p>Create your first blog post to share news and stories from Marina Secondary.</p>
+        {profile?.role !== 'viewer' && (
+          <a href="/dashboard/posts/new" class="btn btn-primary" style="margin-top:1rem">Create First Post</a>
+        )}
+      </div>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Updated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {posts.map(post => (
+              <tr>
+                <td>
+                  <div class="post-title-cell">
+                    <span class="post-title-text">{post.title}</span>
+                    <span class="post-slug">/{post.slug}</span>
+                  </div>
+                </td>
+                <td>
+                  {post.published
+                    ? <span class="post-status post-published">Published</span>
+                    : <span class="post-status post-draft">Draft</span>
+                  }
+                </td>
+                <td style="white-space:nowrap; font-size:0.85rem">{formatDate(post.created_at)}</td>
+                <td style="white-space:nowrap; font-size:0.85rem">{formatDate(post.updated_at)}</td>
+                <td>
+                  <div class="row-actions">
+                    {profile?.role !== 'viewer' && (
+                      <a href={`/dashboard/posts/${post.id}`} class="btn btn-outline btn-sm">Edit</a>
+                    )}
+                    {post.published && (
+                      <a href={`/blog/${post.slug}`} target="_blank" rel="noopener" class="btn btn-sm" style="background:var(--color-green-tint);color:var(--color-green-dark);border:none">View →</a>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+</DashboardLayout>
+
+<style>
+.empty-posts { text-align: center; padding: 4rem 1rem; }
+.empty-icon { font-size: 3.5rem; margin-bottom: 1rem; }
+.empty-posts h3 { margin-bottom: 0.5rem; }
+.empty-posts p { color: var(--color-text-muted); font-size: 0.95rem; }
+.post-status { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.post-published { color: var(--color-green-dark); }
+.post-draft { color: var(--color-text-muted); }
+.post-title-text { display: block; font-weight: 600; color: var(--color-green-dark); font-size: 0.92rem; }
+.post-slug { font-size: 0.78rem; color: var(--color-text-muted); font-family: monospace; }
+.row-actions { display: flex; gap: 0.5rem; align-items: center; }
+</style>

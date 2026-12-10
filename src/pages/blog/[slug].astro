@@ -1,0 +1,173 @@
+---
+export const prerender = false;
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { createSupabaseServerClient } from '../../lib/supabaseServer';
+
+const { slug } = Astro.params;
+const supabase = createSupabaseServerClient(Astro);
+
+const { data: post } = await supabase
+  .from('posts')
+  .select('id, title, slug, body, cover_image_url, created_at')
+  .eq('slug', slug)
+  .eq('published', true)
+  .single();
+
+if (!post) {
+  return Astro.redirect('/blog');
+}
+
+function formatDate(d: string) {
+  return new Date(d).toLocaleDateString('en-KE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+// Fetch 2 other recent posts for the sidebar
+const { data: relatedPosts } = await supabase
+  .from('posts')
+  .select('title, slug, cover_image_url, created_at')
+  .eq('published', true)
+  .neq('slug', slug)
+  .order('created_at', { ascending: false })
+  .limit(3);
+---
+
+<BaseLayout
+  title={post.title}
+  description={post.body ? post.body.slice(0, 155) + '…' : `Read the latest story from Marina Secondary School.`}
+  ogImage={post.cover_image_url ?? undefined}
+>
+
+  <!-- Post header -->
+  <header class="post-hero">
+    <div class="container post-hero-inner">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a>
+        <span aria-hidden="true">›</span>
+        <a href="/blog">News & Stories</a>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{post.title}</span>
+      </nav>
+      <time class="post-date" datetime={post.created_at}>{formatDate(post.created_at)}</time>
+      <h1 class="post-title">{post.title}</h1>
+    </div>
+  </header>
+
+  <!-- Cover image -->
+  {post.cover_image_url && (
+    <div class="post-cover-wrap">
+      <div class="container">
+        <img
+          src={post.cover_image_url}
+          alt={`Cover image for the article: ${post.title}`}
+          class="post-cover-img"
+          loading="eager"
+        />
+      </div>
+    </div>
+  )}
+
+  <!-- Post body + sidebar -->
+  <section class="section post-section">
+    <div class="container post-layout">
+      <article class="post-body" aria-label="Article content">
+        <div class="post-content">
+          {(post.body ?? '').split('\n').filter(Boolean).map(para => (
+            <p>{para}</p>
+          ))}
+        </div>
+        <div class="post-footer">
+          <a href="/blog" class="btn btn-outline">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            All Stories
+          </a>
+          <a href="/contact#support" class="btn btn-primary">Support the School →</a>
+        </div>
+      </article>
+
+      <!-- Sidebar -->
+      <aside class="post-sidebar" aria-label="More stories">
+        <div class="sidebar-card">
+          <h3 class="sidebar-title">Support Our Work</h3>
+          <p>Your donation helps us educate children in Mukuru kwa Njenga. Every shilling matters.</p>
+          <a href="/contact#support" class="btn btn-primary" style="width:100%; justify-content:center; margin-top:1rem">Donate Now</a>
+        </div>
+
+        {relatedPosts && relatedPosts.length > 0 && (
+          <div class="sidebar-card" style="margin-top: 1.5rem">
+            <h3 class="sidebar-title">More Stories</h3>
+            <div class="related-posts">
+              {relatedPosts.map(p => (
+                <a href={`/blog/${p.slug}`} class="related-post">
+                  {p.cover_image_url ? (
+                    <img src={p.cover_image_url} alt="" class="related-img" loading="lazy" />
+                  ) : (
+                    <div class="related-img related-placeholder" aria-hidden="true">📰</div>
+                  )}
+                  <div>
+                    <span class="related-title">{p.title}</span>
+                    <span class="related-date">{new Date(p.created_at).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
+  </section>
+
+</BaseLayout>
+
+<style>
+.post-hero {
+  background: var(--color-green-dark);
+  padding: 3.5rem 0 2.5rem;
+}
+.post-hero-inner { max-width: 800px; }
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: rgba(255,255,255,0.6);
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+.breadcrumb a { color: rgba(255,255,255,0.75); }
+.breadcrumb a:hover { color: var(--color-white); }
+.breadcrumb span[aria-current] { color: rgba(255,255,255,0.9); }
+.post-date { display: block; font-size: 0.85rem; color: rgba(255,255,255,0.65); font-weight: 600; margin-bottom: 0.75rem; }
+.post-title { color: var(--color-white); font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.2; }
+
+.post-cover-wrap { background: var(--color-gray-100); padding: 2rem 0; }
+.post-cover-img { width: 100%; max-height: 480px; object-fit: cover; border-radius: var(--radius-lg); }
+
+.post-layout { display: grid; grid-template-columns: 1fr 320px; gap: 3rem; align-items: start; }
+.post-body { min-width: 0; }
+.post-content p { font-size: 1.05rem; line-height: 1.9; color: var(--color-text); margin-bottom: 1.5rem; }
+.post-footer { display: flex; gap: 1rem; align-items: center; margin-top: 3rem; padding-top: 2rem; border-top: 2px solid var(--color-gray-200); flex-wrap: wrap; }
+
+.sidebar-card {
+  background: var(--color-white);
+  border: 2px solid var(--color-gray-200);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  position: sticky;
+  top: 1.5rem;
+}
+.sidebar-title { font-size: 1rem; font-weight: 700; color: var(--color-green-dark); margin-bottom: 0.75rem; }
+.sidebar-card p { font-size: 0.88rem; color: var(--color-text-muted); line-height: 1.6; }
+
+.related-posts { display: flex; flex-direction: column; gap: 1rem; }
+.related-post { display: flex; align-items: center; gap: 0.75rem; text-decoration: none; }
+.related-post:hover .related-title { color: var(--color-green-light); }
+.related-img { width: 60px; height: 60px; object-fit: cover; border-radius: var(--radius-md); flex-shrink: 0; }
+.related-placeholder { background: var(--color-green-tint); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+.related-title { display: block; font-size: 0.88rem; font-weight: 600; color: var(--color-green-dark); line-height: 1.35; margin-bottom: 0.2rem; }
+.related-date { font-size: 0.75rem; color: var(--color-text-muted); }
+
+@media (max-width: 900px) {
+  .post-layout { grid-template-columns: 1fr; }
+  .sidebar-card { position: static; }
+}
+</style>

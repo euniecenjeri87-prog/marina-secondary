@@ -1,0 +1,227 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../../layouts/DashboardLayout.astro';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+if (profile?.role === 'viewer') {
+  return Astro.redirect('/dashboard/posts');
+}
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const title     = (form.get('title') as string)?.trim();
+  const slug      = (form.get('slug') as string)?.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const body      = (form.get('body') as string)?.trim();
+  const cover     = (form.get('cover_image_url') as string)?.trim() || null;
+  const published = form.get('published') === 'on';
+
+  if (!title || !slug) {
+    flash = 'Title and slug are required.';
+    flashType = 'error';
+  } else {
+    const { data: existing } = await supabase.from('posts').select('id').eq('slug', slug).single();
+    if (existing) {
+      flash = `Slug "${slug}" already exists. Please choose a different one.`;
+      flashType = 'error';
+    } else {
+      const { error } = await supabase.from('posts').insert({
+        title, slug, body, cover_image_url: cover, published,
+        author_id: Astro.locals.user?.id,
+      });
+      if (error) {
+        flash = 'Failed to create post. Please try again.';
+        flashType = 'error';
+      } else {
+        return Astro.redirect('/dashboard/posts');
+      }
+    }
+  }
+}
+
+// Fetch media images for the picker
+const { data: mediaFiles } = await supabase.storage.from('media').list('', { limit: 25 });
+const mediaUrls = (mediaFiles ?? []).map(f => ({
+  name: f.name,
+  url: `${import.meta.env.PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/${f.name}`,
+}));
+---
+
+<DashboardLayout title="New Post">
+  <div class="dash-header">
+    <div>
+      <a href="/dashboard/posts" class="back-link">← Back to Posts</a>
+      <h1>New Blog Post</h1>
+    </div>
+  </div>
+
+  {flash && <div class={`alert alert-${flashType}`} role="alert">{flash}</div>}
+
+  <form method="POST" class="post-form">
+    <div class="post-form-layout">
+      <!-- Main content -->
+      <div class="post-main">
+        <div class="dash-card">
+          <div class="form-group">
+            <label for="title">Post Title <span aria-hidden="true">*</span></label>
+            <input type="text" id="title" name="title" class="form-control" required placeholder="e.g. Students Receive New Desks This Term" />
+          </div>
+          <div class="form-group">
+            <label for="slug">URL Slug <span aria-hidden="true">*</span></label>
+            <div class="slug-input-wrap">
+              <span class="slug-prefix">/blog/</span>
+              <input type="text" id="slug" name="slug" class="form-control slug-input" required placeholder="auto-generated-from-title" pattern="[a-z0-9-]+" />
+            </div>
+            <p class="form-hint">Auto-generated from title. Only lowercase letters, numbers and hyphens.</p>
+          </div>
+          <div class="form-group">
+            <label for="body">Post Content <span aria-hidden="true">*</span></label>
+            <textarea id="body" name="body" class="form-control" rows="16" placeholder="Write the full story here. Each paragraph should be on a new line."></textarea>
+            <p class="form-hint">Each blank line will become a new paragraph on the website.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar -->
+      <div class="post-sidebar">
+        <!-- Publish settings -->
+        <div class="dash-card">
+          <div class="dash-card-title">Publish Settings</div>
+          <label class="toggle-label">
+            <input type="checkbox" id="published" name="published" class="toggle-input" />
+            <span class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </span>
+            <span class="toggle-text">Publish immediately</span>
+          </label>
+          <p class="form-hint" style="margin-top:0.75rem">If unchecked, the post is saved as a draft and not visible on the website.</p>
+          <button type="submit" class="btn btn-primary" style="width:100%; margin-top:1.25rem; justify-content:center">
+            Save Post
+          </button>
+        </div>
+
+        <!-- Cover Image -->
+        <div class="dash-card" style="margin-top:1rem">
+          <div class="dash-card-title">Cover Image</div>
+          <div class="form-group">
+            <label for="cover_image_url">Image URL</label>
+            <input type="url" id="cover_image_url" name="cover_image_url" class="form-control" placeholder="Paste URL or pick below" />
+          </div>
+          <div id="cover-preview-wrap" style="display:none; margin-bottom:1rem">
+            <img id="cover-preview" src="" alt="Cover preview" style="width:100%; border-radius:8px; object-fit:cover; height:140px;" />
+          </div>
+          {mediaUrls.length > 0 && (
+            <div>
+              <p style="font-size:0.82rem; font-weight:600; color:var(--color-text-muted); margin-bottom:0.5rem">Pick from Media Library:</p>
+              <div class="media-picker">
+                {mediaUrls.map(m => (
+                  <button type="button" class="media-pick-btn" data-url={m.url} aria-label={`Use image ${m.name}`}>
+                    <img src={m.url} alt={m.name} loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {mediaUrls.length === 0 && (
+            <p style="font-size:0.82rem;color:var(--color-text-muted)">No images in media library yet. <a href="/dashboard/media">Upload images</a> first.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  </form>
+</DashboardLayout>
+
+<script>
+  // Auto-generate slug from title
+  const titleEl = document.getElementById('title') as HTMLInputElement;
+  const slugEl  = document.getElementById('slug') as HTMLInputElement;
+  let userEditedSlug = false;
+
+  titleEl?.addEventListener('input', () => {
+    if (userEditedSlug) return;
+    slugEl.value = titleEl.value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-');
+  });
+  slugEl?.addEventListener('input', () => { userEditedSlug = true; });
+
+  // Cover image preview
+  const coverInput   = document.getElementById('cover_image_url') as HTMLInputElement;
+  const previewWrap  = document.getElementById('cover-preview-wrap')!;
+  const previewImg   = document.getElementById('cover-preview') as HTMLImageElement;
+
+  function updatePreview(url: string) {
+    if (url) {
+      previewImg.src = url;
+      previewWrap.style.display = 'block';
+    } else {
+      previewWrap.style.display = 'none';
+    }
+  }
+
+  coverInput?.addEventListener('input', () => updatePreview(coverInput.value));
+
+  // Media picker
+  document.querySelectorAll<HTMLButtonElement>('.media-pick-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.url ?? '';
+      coverInput.value = url;
+      updatePreview(url);
+      document.querySelectorAll('.media-pick-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+    });
+  });
+</script>
+
+<style>
+.back-link { font-size: 0.85rem; color: var(--color-text-muted); display: block; margin-bottom: 0.4rem; }
+.back-link:hover { color: var(--color-green-dark); }
+.post-form-layout { display: grid; grid-template-columns: 1fr 300px; gap: 1.5rem; align-items: start; }
+.post-main {}
+.post-sidebar {}
+
+.slug-input-wrap { display: flex; align-items: center; border: 2px solid var(--color-gray-200); border-radius: var(--radius-md); overflow: hidden; transition: border-color 0.2s; }
+.slug-input-wrap:focus-within { border-color: var(--color-green-light); box-shadow: 0 0 0 3px rgba(64,145,108,0.15); }
+.slug-prefix { background: var(--color-gray-100); color: var(--color-text-muted); padding: 0.65rem 0.75rem; font-size: 0.88rem; white-space: nowrap; border-right: 2px solid var(--color-gray-200); }
+.slug-input { border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+.slug-input:focus { outline: none; box-shadow: none !important; }
+
+/* Toggle */
+.toggle-label { display: flex; align-items: center; gap: 0.75rem; cursor: pointer; }
+.toggle-input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toggle-track {
+  width: 44px; height: 24px;
+  background: var(--color-gray-200);
+  border-radius: 12px;
+  position: relative;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+.toggle-input:checked + .toggle-track { background: var(--color-green-light); }
+.toggle-thumb {
+  position: absolute;
+  width: 18px; height: 18px;
+  background: white;
+  border-radius: 50%;
+  top: 3px; left: 3px;
+  transition: transform 0.2s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+.toggle-input:checked + .toggle-track .toggle-thumb { transform: translateX(20px); }
+.toggle-text { font-size: 0.9rem; font-weight: 600; color: var(--color-text); }
+
+.media-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; max-height: 200px; overflow-y: auto; }
+.media-pick-btn { background: none; border: 2px solid transparent; border-radius: var(--radius-md); overflow: hidden; cursor: pointer; padding: 0; transition: border-color 0.15s; }
+.media-pick-btn img { width: 100%; height: 60px; object-fit: cover; display: block; }
+.media-pick-btn:hover { border-color: var(--color-green-light); }
+.media-pick-btn.selected { border-color: var(--color-green-dark); }
+
+@media (max-width: 768px) { .post-form-layout { grid-template-columns: 1fr; } }
+</style>

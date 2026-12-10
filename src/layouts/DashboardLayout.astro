@@ -1,0 +1,96 @@
+---
+import '../styles/global.css';
+import { ViewTransitions } from 'astro:transitions';
+
+interface Props {
+  title?: string;
+}
+
+const { title = 'Dashboard' } = Astro.props;
+const profile = Astro.locals.profile;
+const currentPath = Astro.url.pathname;
+
+function isActive(path: string) {
+  if (path === '/dashboard') return currentPath === '/dashboard';
+  return currentPath.startsWith(path);
+}
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{title} | Marina Secondary CMS</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <ViewTransitions />
+</head>
+<body>
+<div class="dash-layout">
+  <!-- Sidebar -->
+  <aside class="dash-sidebar" aria-label="Dashboard navigation">
+    <div class="dash-sidebar-logo">
+      Marina Secondary
+      <span>Content Management</span>
+    </div>
+
+    <nav class="dash-nav" aria-label="Dashboard menu">
+      <div class="nav-section-label">Overview</div>
+      <a href="/dashboard" class={isActive('/dashboard') && currentPath === '/dashboard' ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        Dashboard
+      </a>
+
+      <div class="nav-section-label">Content</div>
+      <a href="/dashboard/content" class={isActive('/dashboard/content') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        Page Content
+      </a>
+      <a href="/dashboard/posts" class={isActive('/dashboard/posts') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        Blog Posts
+      </a>
+      <a href="/dashboard/media" class={isActive('/dashboard/media') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        Media Library
+      </a>
+      <a href="/dashboard/gallery" class={isActive('/dashboard/gallery') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+        Gallery
+      </a>
+
+      <div class="nav-section-label">Settings</div>
+      <a href="/dashboard/payment" class={isActive('/dashboard/payment') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+        Payment Details
+      </a>
+      <a href="/dashboard/submissions" class={isActive('/dashboard/submissions') ? 'active' : ''}>
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        Submissions
+      </a>
+      {profile?.role === 'admin' && (
+        <a href="/dashboard/users" class={isActive('/dashboard/users') ? 'active' : ''}>
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Users
+        </a>
+      )}
+    </nav>
+
+    <div class="dash-sidebar-footer">
+      <div class="user-name">{profile?.full_name ?? 'Admin'}</div>
+      <div class="user-role">
+        {profile?.role === 'admin' && 'Administrator'}
+        {profile?.role === 'editor' && 'Editor'}
+        {profile?.role === 'viewer' && 'Viewer (Read Only)'}
+      </div>
+      <a href="/api/logout">Sign out →</a>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <main class="dash-main" id="main-content">
+    <slot />
+  </main>
+</div>
+</body>
+</html>

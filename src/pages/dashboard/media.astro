@@ -1,0 +1,228 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+
+const supabase  = Astro.locals.supabase;
+const profile   = Astro.locals.profile;
+const IMAGE_LIMIT = 20;
+
+const { data: files, error } = await supabase.storage.from('media').list('', { limit: 25 });
+const images = (files ?? []).filter(f => !f.name.startsWith('.'));
+const count  = images.length;
+const atLimit = count >= IMAGE_LIMIT;
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const imageList = images.map(f => ({
+  name: f.name,
+  url:  `${supabaseUrl}/storage/v1/object/public/media/${f.name}`,
+  size: f.metadata?.size ?? 0,
+}));
+---
+
+<DashboardLayout title="Media Library">
+  <div class="dash-header">
+    <div>
+      <h1>Media Library</h1>
+      <p style="margin:0; color:var(--color-text-muted); font-size:0.9rem">Site images — {count}/{IMAGE_LIMIT} used</p>
+    </div>
+  </div>
+
+  <!-- Usage bar -->
+  <div class="dash-card" style="margin-bottom:1.5rem">
+    <div class="usage-row">
+      <span class="usage-label">{count} of {IMAGE_LIMIT} images used</span>
+      <span class="usage-pct">{Math.round((count / IMAGE_LIMIT) * 100)}%</span>
+    </div>
+    <div class="usage-bar" role="progressbar" aria-valuenow={count} aria-valuemin={0} aria-valuemax={IMAGE_LIMIT}>
+      <div class="usage-fill" style={`width:${Math.min((count / IMAGE_LIMIT) * 100, 100)}%; background:${atLimit ? 'var(--color-red)' : count > 15 ? 'var(--color-amber)' : 'var(--color-green-light)'}`}></div>
+    </div>
+    {atLimit && (
+      <p class="usage-warning" role="alert">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Image limit reached. Delete an image before uploading a new one.
+      </p>
+    )}
+  </div>
+
+  <!-- Upload form -->
+  {profile?.role !== 'viewer' && (
+    <div class="dash-card" style="margin-bottom:1.5rem">
+      <div class="dash-card-title">Upload Image</div>
+      {atLimit ? (
+        <p style="color:var(--color-red); font-size:0.9rem">Limit reached (20/20). Delete an image to upload more.</p>
+      ) : (
+        <div class="upload-area" id="upload-area">
+          <input type="file" id="file-input" accept="image/*" class="file-input-hidden" aria-label="Choose image to upload" />
+          <label for="file-input" class="upload-label">
+            <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+            <span>Click to choose an image, or drag and drop here</span>
+            <span class="upload-hint">JPG, PNG, WEBP — max 5MB</span>
+          </label>
+          <div id="upload-progress" class="upload-progress" style="display:none">
+            <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+            <span id="upload-status">Uploading…</span>
+          </div>
+          <div id="upload-result" class="alert" style="display:none; margin-top:1rem"></div>
+        </div>
+      )}
+    </div>
+  )}
+
+  <!-- Image Grid -->
+  <div class="dash-card">
+    <div class="dash-card-title">All Images ({count})</div>
+    {imageList.length === 0 ? (
+      <div class="empty-media">
+        <div aria-hidden="true" style="font-size:3rem; margin-bottom:1rem">🖼️</div>
+        <p>No images yet. Upload your first image above.</p>
+      </div>
+    ) : (
+      <div class="media-grid" id="media-grid">
+        {imageList.map(img => (
+          <div class="media-card" data-name={img.name}>
+            <div class="media-img-wrap">
+              <img src={img.url} alt={img.name} loading="lazy" class="media-img" />
+            </div>
+            <div class="media-info">
+              <span class="media-name" title={img.name}>{img.name.length > 22 ? img.name.slice(0, 20) + '…' : img.name}</span>
+              <div class="media-actions">
+                <button type="button" class="copy-btn btn btn-sm" data-url={img.url} aria-label={`Copy URL for ${img.name}`}>
+                  <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copy URL
+                </button>
+                {profile?.role === 'admin' && (
+                  <button type="button" class="delete-img-btn btn btn-danger btn-sm" data-name={img.name} aria-label={`Delete ${img.name}`}>
+                    <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                    Delete
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+</DashboardLayout>
+
+<script>
+  // Upload
+  const fileInput     = document.getElementById('file-input') as HTMLInputElement;
+  const progressEl    = document.getElementById('upload-progress')!;
+  const progressFill  = document.getElementById('progress-fill')!;
+  const uploadStatus  = document.getElementById('upload-status')!;
+  const uploadResult  = document.getElementById('upload-result')!;
+
+  fileInput?.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+
+    progressEl.style.display = 'flex';
+    progressFill.style.width = '30%';
+    uploadStatus.textContent = 'Uploading…';
+    uploadResult.style.display = 'none';
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      progressFill.style.width = '60%';
+      const res  = await fetch('/api/upload', { method: 'POST', body: formData });
+      const json = await res.json();
+
+      progressFill.style.width = '100%';
+
+      if (res.ok) {
+        uploadResult.className = 'alert alert-success';
+        uploadResult.textContent = 'Uploaded! Refreshing…';
+        uploadResult.style.display = 'block';
+        setTimeout(() => location.reload(), 800);
+      } else {
+        progressEl.style.display = 'none';
+        uploadResult.className = 'alert alert-error';
+        uploadResult.textContent = json.error ?? 'Upload failed.';
+        uploadResult.style.display = 'block';
+      }
+    } catch {
+      progressEl.style.display = 'none';
+      uploadResult.className = 'alert alert-error';
+      uploadResult.textContent = 'Network error. Please try again.';
+      uploadResult.style.display = 'block';
+    }
+    fileInput.value = '';
+  });
+
+  // Copy URL
+  document.querySelectorAll<HTMLButtonElement>('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const url = btn.dataset.url ?? '';
+      await navigator.clipboard.writeText(url);
+      const orig = btn.innerHTML;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.innerHTML = orig; }, 1500);
+    });
+  });
+
+  // Delete
+  document.querySelectorAll<HTMLButtonElement>('.delete-img-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const name = btn.dataset.name ?? '';
+      if (!confirm(`Delete image "${name}"? This cannot be undone.`)) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Deleting…';
+
+      const res = await fetch('/api/delete-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+
+      if (res.ok) {
+        const card = btn.closest('.media-card') as HTMLElement;
+        card?.remove();
+      } else {
+        const json = await res.json();
+        alert(json.error ?? 'Delete failed.');
+        btn.disabled = false;
+        btn.textContent = 'Delete';
+      }
+    });
+  });
+</script>
+
+<style>
+.usage-row { display:flex; justify-content:space-between; margin-bottom:0.5rem; font-size:0.88rem; font-weight:600; }
+.usage-label { color:var(--color-text-muted); }
+.usage-pct { color:var(--color-green-dark); }
+.usage-bar { height:8px; background:var(--color-gray-200); border-radius:4px; overflow:hidden; }
+.usage-fill { height:100%; border-radius:4px; transition:width 0.3s; }
+.usage-warning { display:flex; align-items:center; gap:0.4rem; color:var(--color-red); font-size:0.85rem; margin-top:0.75rem; font-weight:600; }
+
+.file-input-hidden { position:absolute; opacity:0; width:0; height:0; }
+.upload-area { }
+.upload-label {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:0.6rem; padding:2.5rem;
+  border:2px dashed var(--color-gray-200); border-radius:var(--radius-lg);
+  cursor:pointer; color:var(--color-text-muted); text-align:center;
+  transition:all 0.2s;
+}
+.upload-label:hover { border-color:var(--color-green-light); background:var(--color-green-tint); color:var(--color-green-dark); }
+.upload-hint { font-size:0.78rem; }
+
+.upload-progress { display:flex; align-items:center; gap:1rem; margin-top:1rem; }
+.progress-bar { flex:1; height:6px; background:var(--color-gray-200); border-radius:3px; overflow:hidden; }
+.progress-fill { height:100%; background:var(--color-green-light); transition:width 0.3s; width:0; }
+
+.media-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:1rem; }
+.media-card { border:2px solid var(--color-gray-200); border-radius:var(--radius-md); overflow:hidden; background:var(--color-white); transition:box-shadow 0.2s; }
+.media-card:hover { box-shadow:var(--shadow-sm); }
+.media-img-wrap { height:140px; overflow:hidden; background:var(--color-gray-100); }
+.media-img { width:100%; height:100%; object-fit:cover; display:block; }
+.media-info { padding:0.6rem 0.75rem; }
+.media-name { font-size:0.78rem; color:var(--color-text-muted); display:block; margin-bottom:0.4rem; }
+.media-actions { display:flex; gap:0.4rem; flex-wrap:wrap; }
+
+.empty-media { text-align:center; padding:3rem 1rem; color:var(--color-text-muted); }
+</style>

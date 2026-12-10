@@ -1,0 +1,237 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../../layouts/DashboardLayout.astro';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+const { id }   = Astro.params;
+
+if (profile?.role === 'viewer') {
+  return Astro.redirect('/dashboard/posts');
+}
+
+// Fetch post
+const { data: post, error: fetchError } = await supabase
+  .from('posts')
+  .select('*')
+  .eq('id', id)
+  .single();
+
+if (fetchError || !post) {
+  return Astro.redirect('/dashboard/posts');
+}
+
+let flash = '';
+let flashType: 'success' | 'error' = 'success';
+
+if (Astro.request.method === 'POST') {
+  const form   = await Astro.request.formData();
+  const action = form.get('_action') as string;
+
+  if (action === 'delete') {
+    if (profile?.role !== 'admin') {
+      flash = 'Only admins can delete posts.';
+      flashType = 'error';
+    } else {
+      const { error } = await supabase.from('posts').delete().eq('id', id);
+      if (error) {
+        flash = 'Failed to delete post.';
+        flashType = 'error';
+      } else {
+        return Astro.redirect('/dashboard/posts');
+      }
+    }
+  } else {
+    // Update
+    const title     = (form.get('title') as string)?.trim();
+    const slug      = (form.get('slug') as string)?.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    const body      = (form.get('body') as string)?.trim();
+    const cover     = (form.get('cover_image_url') as string)?.trim() || null;
+    const published = form.get('published') === 'on';
+
+    if (!title || !slug) {
+      flash = 'Title and slug are required.';
+      flashType = 'error';
+    } else {
+      // Check slug uniqueness (excluding this post)
+      const { data: existing } = await supabase
+        .from('posts').select('id').eq('slug', slug).neq('id', id).single();
+      if (existing) {
+        flash = `Slug "${slug}" is already used by another post.`;
+        flashType = 'error';
+      } else {
+        const { error } = await supabase
+          .from('posts')
+          .update({ title, slug, body, cover_image_url: cover, published })
+          .eq('id', id);
+        if (error) {
+          flash = 'Failed to update post.';
+          flashType = 'error';
+        } else {
+          flash = 'Post updated successfully!';
+          flashType = 'success';
+          // Refresh post data
+          const { data: refreshed } = await supabase.from('posts').select('*').eq('id', id).single();
+          if (refreshed) Object.assign(post, refreshed);
+        }
+      }
+    }
+  }
+}
+
+// Media picker images
+const { data: mediaFiles } = await supabase.storage.from('media').list('', { limit: 25 });
+const mediaUrls = (mediaFiles ?? []).map(f => ({
+  name: f.name,
+  url: `${import.meta.env.PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/${f.name}`,
+}));
+---
+
+<DashboardLayout title={`Edit: ${post.title}`}>
+  <div class="dash-header">
+    <div>
+      <a href="/dashboard/posts" class="back-link">← Back to Posts</a>
+      <h1>Edit Post</h1>
+    </div>
+    <div style="display:flex; gap:0.75rem; align-items:center">
+      {post.published && (
+        <a href={`/blog/${post.slug}`} target="_blank" rel="noopener" class="btn btn-outline btn-sm">View Live →</a>
+      )}
+    </div>
+  </div>
+
+  {flash && <div class={`alert alert-${flashType}`} role="alert">{flash}</div>}
+
+  <form method="POST" class="post-form" id="post-form">
+    <input type="hidden" name="_action" value="update" id="form-action" />
+
+    <div class="post-form-layout">
+      <div class="post-main">
+        <div class="dash-card">
+          <div class="form-group">
+            <label for="title">Post Title <span aria-hidden="true">*</span></label>
+            <input type="text" id="title" name="title" class="form-control" required value={post.title} />
+          </div>
+          <div class="form-group">
+            <label for="slug">URL Slug <span aria-hidden="true">*</span></label>
+            <div class="slug-input-wrap">
+              <span class="slug-prefix">/blog/</span>
+              <input type="text" id="slug" name="slug" class="form-control slug-input" required value={post.slug} pattern="[a-z0-9-]+" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="body">Post Content</label>
+            <textarea id="body" name="body" class="form-control" rows="18">{post.body ?? ''}</textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="post-sidebar">
+        <div class="dash-card">
+          <div class="dash-card-title">Publish Settings</div>
+          <label class="toggle-label">
+            <input type="checkbox" id="published" name="published" class="toggle-input" checked={post.published} />
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-text">{post.published ? 'Published' : 'Draft'}</span>
+          </label>
+          <button type="submit" class="btn btn-primary" style="width:100%; margin-top:1.25rem; justify-content:center">
+            Save Changes
+          </button>
+          {profile?.role === 'admin' && (
+            <button type="button" id="delete-btn" class="btn btn-danger" style="width:100%; margin-top:0.75rem; justify-content:center">
+              Delete Post
+            </button>
+          )}
+        </div>
+
+        <div class="dash-card" style="margin-top:1rem">
+          <div class="dash-card-title">Cover Image</div>
+          <div class="form-group">
+            <label for="cover_image_url">Image URL</label>
+            <input type="url" id="cover_image_url" name="cover_image_url" class="form-control" value={post.cover_image_url ?? ''} placeholder="Paste URL or pick below" />
+          </div>
+          <div id="cover-preview-wrap" style={`display:${post.cover_image_url ? 'block' : 'none'}; margin-bottom:1rem`}>
+            <img id="cover-preview" src={post.cover_image_url ?? ''} alt="Cover preview" style="width:100%; border-radius:8px; object-fit:cover; height:140px;" />
+          </div>
+          {mediaUrls.length > 0 && (
+            <div>
+              <p style="font-size:0.82rem; font-weight:600; color:var(--color-text-muted); margin-bottom:0.5rem">Pick from Media Library:</p>
+              <div class="media-picker">
+                {mediaUrls.map(m => (
+                  <button type="button" class={`media-pick-btn ${post.cover_image_url === m.url ? 'selected' : ''}`} data-url={m.url} aria-label={`Use ${m.name}`}>
+                    <img src={m.url} alt={m.name} loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  </form>
+</DashboardLayout>
+
+<script>
+  // Cover preview
+  const coverInput  = document.getElementById('cover_image_url') as HTMLInputElement;
+  const previewWrap = document.getElementById('cover-preview-wrap')!;
+  const previewImg  = document.getElementById('cover-preview') as HTMLImageElement;
+
+  coverInput?.addEventListener('input', () => {
+    const url = coverInput.value;
+    if (url) { previewImg.src = url; previewWrap.style.display = 'block'; }
+    else { previewWrap.style.display = 'none'; }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.media-pick-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.url ?? '';
+      coverInput.value = url;
+      previewImg.src = url;
+      previewWrap.style.display = 'block';
+      document.querySelectorAll('.media-pick-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+    });
+  });
+
+  // Delete confirmation
+  const deleteBtn    = document.getElementById('delete-btn');
+  const formActionEl = document.getElementById('form-action') as HTMLInputElement;
+  deleteBtn?.addEventListener('click', () => {
+    if (confirm('Are you sure you want to permanently delete this post? This cannot be undone.')) {
+      formActionEl.value = 'delete';
+      (document.getElementById('post-form') as HTMLFormElement).submit();
+    }
+  });
+
+  // Toggle label text
+  const toggle = document.getElementById('published') as HTMLInputElement;
+  const toggleText = toggle?.parentElement?.querySelector('.toggle-text');
+  toggle?.addEventListener('change', () => {
+    if (toggleText) toggleText.textContent = toggle.checked ? 'Published' : 'Draft';
+  });
+</script>
+
+<style>
+.back-link { font-size:0.85rem; color:var(--color-text-muted); display:block; margin-bottom:0.4rem; }
+.back-link:hover { color:var(--color-green-dark); }
+.post-form-layout { display:grid; grid-template-columns:1fr 300px; gap:1.5rem; align-items:start; }
+.slug-input-wrap { display:flex; align-items:center; border:2px solid var(--color-gray-200); border-radius:var(--radius-md); overflow:hidden; transition:border-color 0.2s; }
+.slug-input-wrap:focus-within { border-color:var(--color-green-light); box-shadow:0 0 0 3px rgba(64,145,108,0.15); }
+.slug-prefix { background:var(--color-gray-100); color:var(--color-text-muted); padding:0.65rem 0.75rem; font-size:0.88rem; white-space:nowrap; border-right:2px solid var(--color-gray-200); }
+.slug-input { border:none !important; box-shadow:none !important; border-radius:0 !important; }
+.slug-input:focus { outline:none; box-shadow:none !important; }
+.toggle-label { display:flex; align-items:center; gap:0.75rem; cursor:pointer; }
+.toggle-input { position:absolute; opacity:0; width:0; height:0; }
+.toggle-track { width:44px; height:24px; background:var(--color-gray-200); border-radius:12px; position:relative; transition:background 0.2s; flex-shrink:0; }
+.toggle-input:checked + .toggle-track { background:var(--color-green-light); }
+.toggle-thumb { position:absolute; width:18px; height:18px; background:white; border-radius:50%; top:3px; left:3px; transition:transform 0.2s; box-shadow:0 1px 3px rgba(0,0,0,0.2); }
+.toggle-input:checked + .toggle-track .toggle-thumb { transform:translateX(20px); }
+.toggle-text { font-size:0.9rem; font-weight:600; color:var(--color-text); }
+.media-picker { display:grid; grid-template-columns:repeat(3,1fr); gap:0.4rem; max-height:200px; overflow-y:auto; }
+.media-pick-btn { background:none; border:2px solid transparent; border-radius:var(--radius-md); overflow:hidden; cursor:pointer; padding:0; transition:border-color 0.15s; }
+.media-pick-btn img { width:100%; height:60px; object-fit:cover; display:block; }
+.media-pick-btn:hover { border-color:var(--color-green-light); }
+.media-pick-btn.selected { border-color:var(--color-green-dark); }
+@media (max-width:768px) { .post-form-layout { grid-template-columns:1fr; } }
+</style>

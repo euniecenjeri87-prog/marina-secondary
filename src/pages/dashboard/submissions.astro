@@ -1,0 +1,205 @@
+---
+export const prerender = false;
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+
+const supabase = Astro.locals.supabase;
+const profile  = Astro.locals.profile;
+
+const filter = (Astro.url.searchParams.get('filter') ?? 'all') as 'all' | 'donor' | 'general' | 'unread';
+
+let query = supabase
+  .from('contact_submissions')
+  .select('*')
+  .order('created_at', { ascending: false });
+
+if (filter === 'donor')   query = query.eq('type', 'donor');
+if (filter === 'general') query = query.eq('type', 'general');
+if (filter === 'unread')  query = query.eq('read', false);
+
+const { data: submissions } = await query;
+
+const { data: allSubs } = await supabase.from('contact_submissions').select('id, read, type');
+const totalUnread = allSubs?.filter(s => !s.read).length ?? 0;
+const totalDonors = allSubs?.filter(s => s.type === 'donor').length ?? 0;
+
+function formatDate(d: string) {
+  return new Date(d).toLocaleDateString('en-KE', { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+function truncate(text: string, len = 80) {
+  return text.length > len ? text.slice(0, len) + '…' : text;
+}
+---
+
+<DashboardLayout title="Submissions">
+  <div class="dash-header">
+    <div>
+      <h1>Contact Submissions</h1>
+      <p style="margin:0; color:var(--color-text-muted); font-size:0.9rem">
+        {totalUnread > 0 ? `${totalUnread} unread` : 'All read'} · {totalDonors} donor inquiries
+      </p>
+    </div>
+  </div>
+
+  <div id="flash-msg" class="alert" style="display:none"></div>
+
+  <!-- Filter Tabs -->
+  <div class="filter-tabs" role="tablist" aria-label="Filter submissions">
+    <a href="?filter=all"     class={`tab ${filter === 'all'     ? 'active' : ''}`} role="tab" aria-selected={filter === 'all'}>All</a>
+    <a href="?filter=donor"   class={`tab ${filter === 'donor'   ? 'active' : ''}`} role="tab" aria-selected={filter === 'donor'}>
+      Donors
+      {totalDonors > 0 && <span class="tab-num">({totalDonors})</span>}
+    </a>
+    <a href="?filter=general" class={`tab ${filter === 'general' ? 'active' : ''}`} role="tab" aria-selected={filter === 'general'}>General</a>
+    <a href="?filter=unread"  class={`tab ${filter === 'unread'  ? 'active' : ''}`} role="tab" aria-selected={filter === 'unread'}>
+      Unread
+      {totalUnread > 0 && <span class="tab-num">({totalUnread})</span>}
+    </a>
+  </div>
+
+  <!-- Submissions List -->
+  <div class="dash-card" style="margin-top:0; border-radius:0 0 var(--radius-lg) var(--radius-lg)">
+    {!submissions || submissions.length === 0 ? (
+      <div class="empty-subs">
+        <div aria-hidden="true" style="font-size:3rem; margin-bottom:1rem">📬</div>
+        <h3>No submissions found</h3>
+        <p>{filter !== 'all' ? 'Try the "All" tab to see everything.' : 'Submissions from your contact form will appear here.'}</p>
+      </div>
+    ) : (
+      <div class="subs-list">
+        {submissions.map(sub => (
+          <div class={`sub-item ${!sub.read ? 'sub-unread' : ''}`} data-id={sub.id}>
+            <div class="sub-header">
+              <div class="sub-meta">
+                <span class="sub-type">{sub.type === 'donor' ? 'Donor' : 'General'}</span>
+                {!sub.read && <span class="sub-unread-label">Unread</span>}
+                <strong class="sub-name">{sub.name}</strong>
+                <span class="sub-email">{sub.email}</span>
+                {sub.phone && <span class="sub-phone">{sub.phone}</span>}
+              </div>
+              <div class="sub-actions">
+                <time class="sub-date" datetime={sub.created_at}>{formatDate(sub.created_at)}</time>
+                {!sub.read && (
+                  <button type="button" class="mark-read-btn btn btn-outline btn-sm" data-id={sub.id}>
+                    Mark Read
+                  </button>
+                )}
+                {profile?.role === 'admin' && (
+                  <button type="button" class="delete-sub-btn btn btn-danger btn-sm" data-id={sub.id}>
+                    Delete
+                  </button>
+                )}
+              </div>
+            </div>
+            <div class="sub-preview">{truncate(sub.message)}</div>
+            <details class="sub-full">
+              <summary>Read full message</summary>
+              <div class="sub-message">{sub.message}</div>
+            </details>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+</DashboardLayout>
+
+<script>
+  const flashEl = document.getElementById('flash-msg')!;
+
+  function showFlash(msg: string, type: 'success' | 'error') {
+    flashEl.className = `alert alert-${type}`;
+    flashEl.textContent = msg;
+    flashEl.style.display = 'block';
+    setTimeout(() => { flashEl.style.display = 'none'; }, 3500);
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('.mark-read-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id!;
+      btn.disabled = true;
+
+      const res = await fetch('/api/mark-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+
+      if (res.ok) {
+        const item = btn.closest('.sub-item') as HTMLElement;
+        item?.classList.remove('sub-unread');
+        // Remove unread label
+        item?.querySelector('.sub-unread-label')?.remove();
+        btn.remove();
+      } else {
+        showFlash('Failed to mark as read.', 'error');
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.delete-sub-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this submission?')) return;
+      const id = btn.dataset.id!;
+      btn.disabled = true;
+
+      const res = await fetch('/api/delete-submission', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+
+      if (res.ok) {
+        btn.closest('.sub-item')?.remove();
+        showFlash('Submission deleted.', 'success');
+      } else {
+        showFlash('Failed to delete.', 'error');
+        btn.disabled = false;
+      }
+    });
+  });
+</script>
+
+<style>
+.filter-tabs { display:flex; gap:0; border-bottom:none; }
+.tab {
+  padding:0.65rem 1.25rem;
+  font-size:0.88rem;
+  font-weight:600;
+  color:var(--color-text-muted);
+  border:2px solid var(--color-gray-200);
+  border-bottom:none;
+  border-radius:var(--radius-md) var(--radius-md) 0 0;
+  background:var(--color-gray-100);
+  display:flex; align-items:center; gap:0.4rem;
+  transition:all 0.15s;
+  margin-right:0.3rem;
+}
+.tab:hover { background:var(--color-green-tint); color:var(--color-green-dark); }
+.tab.active { background:var(--color-white); color:var(--color-green-dark); border-color:var(--color-gray-200); position:relative; }
+.tab-num { font-size: 0.8rem; color: var(--color-text-muted); }
+.sub-type { font-size: 0.8rem; font-weight: 700; color: var(--color-green-dark); text-transform: uppercase; letter-spacing: 0.05em; }
+.sub-unread-label { font-size: 0.78rem; font-weight: 600; color: #7d5a00; }
+
+.subs-list { display:flex; flex-direction:column; }
+.sub-item {
+  padding:1.25rem 1.5rem;
+  border-bottom:1px solid var(--color-gray-200);
+  transition:background 0.15s;
+}
+.sub-item:last-child { border-bottom:none; }
+.sub-item:hover { background:var(--color-green-tint); }
+.sub-unread { border-left:4px solid var(--color-amber); background:#fffdf5; }
+.sub-unread:hover { background:#fffef0; }
+.sub-header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap; margin-bottom:0.6rem; }
+.sub-meta { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; }
+.sub-name { font-weight:700; color:var(--color-green-dark); }
+.sub-email { font-size:0.85rem; color:var(--color-text-muted); }
+.sub-phone { font-size:0.82rem; color:var(--color-text-muted); }
+.sub-actions { display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; }
+.sub-date { font-size:0.78rem; color:var(--color-text-muted); white-space:nowrap; }
+.sub-preview { font-size:0.88rem; color:var(--color-text-muted); margin-bottom:0.4rem; }
+.sub-full summary { font-size:0.82rem; color:var(--color-green-light); cursor:pointer; font-weight:600; }
+.sub-message { background:var(--color-gray-100); padding:0.75rem 1rem; border-radius:var(--radius-md); margin-top:0.5rem; font-size:0.9rem; line-height:1.7; white-space:pre-wrap; }
+.empty-subs { text-align:center; padding:4rem 1rem; color:var(--color-text-muted); }
+.empty-subs h3 { margin-bottom:0.5rem; }
+</style>

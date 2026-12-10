@@ -1,0 +1,295 @@
+---
+export const prerender = false;
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { createSupabaseServerClient } from '../lib/supabaseServer';
+
+const supabase = createSupabaseServerClient(Astro);
+
+// Fetch site content (address, phone, email)
+const { data: rows } = await supabase.from('site_content').select('key, value');
+const content: Record<string, string> = {};
+rows?.forEach(r => { content[r.key] = r.value; });
+function c(key: string, fallback = '') { return content[key] || fallback; }
+
+// Fetch payment details
+const { data: payment } = await supabase
+  .from('payment_details')
+  .select('*')
+  .eq('id', 1)
+  .single();
+---
+
+<BaseLayout
+  title="Contact & Donate"
+  description="Contact Marina Secondary School in Mukuru kwa Njenga. Donate via M-Pesa or bank transfer to support vulnerable children's education."
+>
+
+  <!-- Hero -->
+  <section class="page-hero" id="support">
+    <div class="container">
+      <span>Get Involved</span>
+      <h1>Contact & Support Us</h1>
+      <p>Whether you want to donate, volunteer, or simply learn more — we'd love to hear from you. Every connection matters.</p>
+    </div>
+  </section>
+
+  <section class="section contact-section">
+    <div class="container contact-layout">
+
+      <!-- Left column: Contact info + Payment -->
+      <div class="contact-info-col">
+
+        <!-- Contact Info -->
+        <div class="info-card">
+          <h2 class="info-card-title">Get In Touch</h2>
+          <div class="contact-details">
+            <div class="contact-detail">
+              <div class="detail-icon" aria-hidden="true">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              </div>
+              <div>
+                <strong>Address</strong>
+                <p>{c('contact_address', 'Mukuru kwa Njenga, Nairobi, Kenya')}</p>
+              </div>
+            </div>
+            <div class="contact-detail">
+              <div class="detail-icon" aria-hidden="true">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.42C1.6 2.3 2.46 1.4 3.56 1.4h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 9.91a16 16 0 0 0 6.09 6.09l1.84-1.84a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              </div>
+              <div>
+                <strong>Phone</strong>
+                <p><a href={`tel:${c('contact_phone', '+254700000000').replace(/\s/g, '')}`}>{c('contact_phone', '+254 700 000 000')}</a></p>
+              </div>
+            </div>
+            <div class="contact-detail">
+              <div class="detail-icon" aria-hidden="true">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              </div>
+              <div>
+                <strong>Email</strong>
+                <p><a href={`mailto:${c('contact_email', 'info@marinasecondary.ac.ke')}`}>{c('contact_email', 'info@marinasecondary.ac.ke')}</a></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Donation Payment Info -->
+        {payment && (
+          <div class="info-card payment-card" aria-label="Donation payment details">
+            <h2 class="info-card-title">
+              <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+              How to Donate
+            </h2>
+            <p class="payment-intro">Your donation goes directly to supporting children in Mukuru kwa Njenga. Every shilling counts.</p>
+
+            {payment.mpesa_number && (
+              <div class="payment-method">
+                <div class="pm-header">
+                  <strong>Send Money / Till Number</strong>
+                </div>
+                <div class="pm-detail">
+                  <span class="pm-label">M-Pesa Number</span>
+                  <span class="pm-value">{payment.mpesa_number}</span>
+                </div>
+                {payment.paybill_number && (
+                  <div class="pm-detail">
+                    <span class="pm-label">Paybill</span>
+                    <span class="pm-value">{payment.paybill_number}</span>
+                  </div>
+                )}
+                <div class="pm-detail">
+                  <span class="pm-label">Account Name</span>
+                  <span class="pm-value">{payment.account_name || 'Marina Secondary School'}</span>
+                </div>
+              </div>
+            )}
+
+            {payment.bank_name && (
+              <div class="payment-method">
+                <div class="pm-header">
+                  <strong>Bank Transfer</strong>
+                </div>
+                <div class="pm-detail">
+                  <span class="pm-label">Bank</span>
+                  <span class="pm-value">{payment.bank_name}</span>
+                </div>
+                <div class="pm-detail">
+                  <span class="pm-label">Account Number</span>
+                  <span class="pm-value">{payment.account_number}</span>
+                </div>
+                <div class="pm-detail">
+                  <span class="pm-label">Account Name</span>
+                  <span class="pm-value">{payment.account_name}</span>
+                </div>
+              </div>
+            )}
+
+            <p class="payment-note">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              After donating, please send us an email or fill out the form below so we can acknowledge your gift.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <!-- Right column: Inquiry form -->
+      <div class="contact-form-col">
+        <div class="form-card" id="inquiry">
+          <h2 class="info-card-title">Send Us a Message</h2>
+          <p style="color: var(--color-text-muted); margin-bottom: 1.75rem; font-size: 0.95rem">Whether you're a potential donor, partner, or someone wanting to learn more — fill in the form and we'll get back to you.</p>
+
+          <div id="form-success" class="alert alert-success" style="display:none" role="alert">
+            Thank you for reaching out! We'll get back to you as soon as possible.
+          </div>
+          <div id="form-error" class="alert alert-error" style="display:none" role="alert">
+            Something went wrong. Please try again or email us directly.
+          </div>
+
+          <form id="contact-form" novalidate>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="name">Full Name <span aria-hidden="true">*</span></label>
+                <input type="text" id="name" name="name" class="form-control" required placeholder="Your full name" />
+              </div>
+              <div class="form-group">
+                <label for="email">Email Address <span aria-hidden="true">*</span></label>
+                <input type="email" id="email" name="email" class="form-control" required placeholder="your@email.com" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="phone">Phone Number <span class="form-hint" style="display:inline">(optional)</span></label>
+                <input type="tel" id="phone" name="phone" class="form-control" placeholder="+254 7XX XXX XXX" />
+              </div>
+              <div class="form-group">
+                <label for="type">I am a <span aria-hidden="true">*</span></label>
+                <select id="type" name="type" class="form-control" required>
+                  <option value="">— Select —</option>
+                  <option value="donor">Potential Donor</option>
+                  <option value="general">General Inquiry</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="message">Message <span aria-hidden="true">*</span></label>
+              <textarea id="message" name="message" class="form-control" required rows="5" placeholder="Tell us how you'd like to get involved, or ask us anything..."></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg" id="submit-btn" style="width:100%">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Send Message
+            </button>
+          </form>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</BaseLayout>
+
+<script>
+  const form = document.getElementById('contact-form') as HTMLFormElement;
+  const btn  = document.getElementById('submit-btn') as HTMLButtonElement;
+  const successEl = document.getElementById('form-success')!;
+  const errorEl   = document.getElementById('form-error')!;
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    successEl.style.display = 'none';
+    errorEl.style.display   = 'none';
+
+    const data = {
+      name:    (form.elements.namedItem('name')    as HTMLInputElement).value.trim(),
+      email:   (form.elements.namedItem('email')   as HTMLInputElement).value.trim(),
+      phone:   (form.elements.namedItem('phone')   as HTMLInputElement).value.trim(),
+      type:    (form.elements.namedItem('type')    as HTMLSelectElement).value,
+      message: (form.elements.namedItem('message') as HTMLTextAreaElement).value.trim(),
+    };
+
+    try {
+      const res  = await fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      const json = await res.json();
+      if (res.ok) {
+        successEl.style.display = 'block';
+        form.reset();
+        successEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        errorEl.textContent = json.error ?? 'Something went wrong. Please try again.';
+        errorEl.style.display = 'block';
+      }
+    } catch {
+      errorEl.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send Message';
+    }
+  });
+</script>
+
+<style>
+.contact-section { padding-top: 4rem; padding-bottom: 5rem; }
+.contact-layout { display: grid; grid-template-columns: 1fr 1.3fr; gap: 3rem; align-items: start; }
+
+.info-card {
+  background: var(--color-white);
+  border: 2px solid var(--color-gray-200);
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  margin-bottom: 1.5rem;
+}
+.info-card-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--color-green-dark);
+  margin-bottom: 1.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--color-gray-200);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.contact-details { display: flex; flex-direction: column; gap: 1.25rem; }
+.contact-detail { display: flex; align-items: flex-start; gap: 1rem; }
+.detail-icon {
+  width: 40px; height: 40px;
+  background: var(--color-green-tint);
+  border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--color-green-light);
+  flex-shrink: 0;
+}
+.contact-detail strong { display: block; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); margin-bottom: 0.25rem; }
+.contact-detail p, .contact-detail a { margin: 0; font-size: 0.95rem; color: var(--color-text); }
+.contact-detail a:hover { color: var(--color-green-light); }
+
+.payment-card { border-color: var(--color-green-pale); }
+.payment-intro { font-size: 0.9rem; color: var(--color-text-muted); margin-bottom: 1.5rem; }
+.payment-method {
+  background: var(--color-green-tint);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+.pm-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; font-size: 0.95rem; }
+
+.pm-detail { display: flex; justify-content: space-between; align-items: center; padding: 0.3rem 0; border-bottom: 1px solid rgba(26,71,49,0.08); font-size: 0.88rem; }
+.pm-detail:last-child { border-bottom: none; }
+.pm-label { color: var(--color-text-muted); }
+.pm-value { font-weight: 700; color: var(--color-green-dark); }
+.payment-note { font-size: 0.82rem; color: var(--color-text-muted); display: flex; align-items: flex-start; gap: 0.4rem; margin-top: 1rem; line-height: 1.5; }
+
+.form-card {
+  background: var(--color-white);
+  border: 2px solid var(--color-gray-200);
+  border-radius: var(--radius-lg);
+  padding: 2.5rem;
+}
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+@media (max-width: 900px) {
+  .contact-layout { grid-template-columns: 1fr; }
+  .form-row { grid-template-columns: 1fr; }
+}
+</style>
